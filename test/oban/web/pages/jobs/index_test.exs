@@ -206,6 +206,24 @@ defmodule Oban.Web.Pages.Jobs.IndexTest do
       assert_patch(live, jobs_path(state: "completed", queues: "alpha,gamma"))
     end
 
+    test "suggesting stored values as text with the match highlighted", %{live: live, oban: oban} do
+      markup = ~s(<img src=x><u phx-click="boom">xo</u>)
+
+      Oban.insert!(oban, Job.new(%{name: markup}, worker: AlphaWorker))
+
+      live
+      |> form("#search")
+      |> render_change(%{terms: "args.name:xo"})
+
+      render_async(live)
+
+      refute has_element?(live, "#search-options img")
+      refute has_element?(live, "#search-options [phx-click=boom]")
+
+      assert has_element?(live, "#search-option-0 b", "xo")
+      assert has_element?(live, "#search-option-0", markup)
+    end
+
     test "the third queue column follows the selected state", %{live: live, oban: oban} do
       gossip(oban, node: "web-1", queue: "alpha")
       gossip(oban, node: "web-1", queue: "delta")

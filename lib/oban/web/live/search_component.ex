@@ -254,11 +254,13 @@ defmodule Oban.Web.SearchComponent do
       |> List.last()
 
     if is_binary(value) and is_binary(match) do
-      pattern = Regex.compile!("(#{Regex.escape(match)})", "i")
-
-      value
-      |> String.replace(pattern, "<b>\\1</b>")
-      |> raw()
+      "(#{Regex.escape(match)})"
+      |> Regex.compile!("i")
+      |> Regex.split(value, include_captures: true)
+      |> Enum.with_index(fn
+        part, index when rem(index, 2) == 1 -> [{:safe, "<b>"}, part, {:safe, "</b>"}]
+        part, _index -> part
+      end)
     else
       value
     end
