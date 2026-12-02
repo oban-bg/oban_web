@@ -4,8 +4,33 @@ const Completer = {
 
     this.input.addEventListener("keydown", (event) => this.keydown(event))
 
+    // Any edit, including deleting back to an empty input, should show suggestions again even if
+    // the listbox was dismissed while the input kept focus.
+    this.input.addEventListener("input", () => this.reopen())
+
+    // Pressing on options, chips, or the menu itself would otherwise pull focus out of the input,
+    // so the press is ignored for focus purposes and the click still fires as usual.
+    this.el.addEventListener("mousedown", (event) => {
+      if (event.target === this.input) return
+
+      event.preventDefault()
+
+      // A press on empty space around the chips should land in the input, like a text field.
+      if (!event.target.closest("button, a")) this.input.focus()
+    })
+
+    // Focus leaving the form closes the menu, whether by Tab, a click elsewhere, or an extension
+    // like Vimium that swallows Escape and blurs the input itself. Switching windows doesn't
+    // count, so the menu is still open on return.
+    this.el.addEventListener("focusout", () => {
+      setTimeout(() => {
+        if (document.hasFocus() && !this.el.contains(document.activeElement)) this.close()
+      }, 0)
+    })
+
     this.handleEvent("completed", ({ buffer }) => {
       this.input.value = buffer
+      this.input.setSelectionRange(buffer.length, buffer.length)
     })
   },
 
@@ -39,12 +64,8 @@ const Completer = {
     }
   },
 
-  // Blur can't close the listbox because a click on an option blurs first, but a keyboard exit
-  // never lands on an option, so it closes immediately instead of leaving the list over the rows.
   close() {
-    const suggest = this.el.querySelector("#search-suggest")
-
-    this.liveSocket.execJS(suggest, suggest.getAttribute("phx-click-away"), "click")
+    this.liveSocket.execJS(this.el, this.el.getAttribute("phx-click-away"), "click")
   },
 
   keydown(event) {
@@ -85,6 +106,19 @@ const Completer = {
         event.preventDefault()
         active.click()
         break
+
+      // Like Datadog, deleting past the start of an empty input pulls the last chip back in for
+      // editing rather than doing nothing.
+      case "Backspace": {
+        const chips = this.el.querySelectorAll("[data-edit-filter]")
+        const last = chips[chips.length - 1]
+
+        if (this.input.value !== "" || !last) return
+
+        event.preventDefault()
+        this.pushEventTo("#search", "edit-filter", { param: last.dataset.editFilter })
+        break
+      }
 
       case "Escape":
         this.input.blur()

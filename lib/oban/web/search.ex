@@ -85,6 +85,46 @@ defmodule Oban.Web.Search do
   end
 
   @doc """
+  Parse only the complete terms, skipping any still being typed, for previewing as the user types.
+
+  Terms ending in a separator, values that are blank, and values that fail to parse (such as a
+  partial integer list) are dropped rather than applied.
+  """
+  def preview(terms, qualifiers) when is_binary(terms) and is_list(qualifiers) do
+    terms
+    |> String.split(@boundary, trim: true)
+    |> Enum.reject(&String.ends_with?(&1, [":", "."]))
+    |> Enum.reduce(%{}, fn term, acc ->
+      case safe_parse_term(term, qualifiers) do
+        {:none, _} -> acc
+        {_name, nil} -> acc
+        {name, value} -> Map.put(acc, name, value)
+      end
+    end)
+  end
+
+  defp safe_parse_term(term, qualifiers) do
+    {name, value} = parse_term(term, qualifiers)
+
+    {name, prune_value(value)}
+  rescue
+    ArgumentError -> {:none, ""}
+  end
+
+  defp prune_value([path, ""]) when is_list(path), do: nil
+  defp prune_value([path, _term] = value) when is_list(path), do: value
+  defp prune_value(""), do: nil
+
+  defp prune_value(values) when is_list(values) do
+    case Enum.reject(values, &(&1 == "")) do
+      [] -> nil
+      values -> values
+    end
+  end
+
+  defp prune_value(value), do: value
+
+  @doc """
   Suggest qualifiers or values matching the final term.
   """
   def suggest(terms, qualifiers, conf, opts \\ []) when is_list(qualifiers) do
@@ -134,7 +174,35 @@ defmodule Oban.Web.Search do
   def append(terms, choice, qualifiers) when is_list(qualifiers) do
     known = MapSet.new(displayed(qualifiers), fn {name, _desc, _example} -> name end)
 
-    append(terms, choice, known)
+    case default_qualifier(qualifiers) do
+      # A bare fragment suggests fully qualified default values, which replace only that final
+      # fragment and leave any earlier terms alone.
+      {name, _spec} when is_binary(choice) ->
+        {leading, last} = split_last(terms)
+
+        if not String.contains?(last, ":") and String.starts_with?(choice, "#{name}:") do
+          value = String.replace_prefix(choice, "#{name}:", "")
+
+          leading <> append("#{name}:", value, known)
+        else
+          append(terms, choice, known)
+        end
+
+      nil ->
+        append(terms, choice, known)
+    end
+  end
+
+  defp split_last(terms) do
+    case Regex.split(@boundary, terms, include_captures: true) do
+      [_single] ->
+        {"", terms}
+
+      parts ->
+        {last, leading} = List.pop_at(parts, -1)
+
+        {Enum.join(leading), last}
+    end
   end
 
   @doc """
@@ -190,10 +258,14 @@ defmodule Oban.Web.Search do
   # A bare term belongs to the qualifier a page marks as its default, so typing a name filters
   # rather than vanishing without a trace.
   defp default_term(term, qualifiers) do
-    case Enum.find(qualifiers, fn {_name, spec} -> Keyword.get(spec, :default, false) end) do
+    case default_qualifier(qualifiers) do
       {name, spec} -> {name, parse_value(term, spec)}
       nil -> {:none, ""}
     end
+  end
+
+  defp default_qualifier(qualifiers) do
+    Enum.find(qualifiers, fn {_name, spec} -> Keyword.get(spec, :default, false) end)
   end
 
   defp parse_path(rest) do
@@ -268,7 +340,23 @@ defmodule Oban.Web.Search do
         end
       end)
 
-    suggested || filter_prefixed(displayed(qualifiers), frag)
+    suggested ||
+      filter_prefixed(displayed(qualifiers), frag) ++
+        suggest_default(frag, qualifiers, conf, opts)
+  end
+
+  # Bare terms filter by the default qualifier, so its matching values are suggested fully
+  # qualified, e.g. typing "Digest" suggests "workers:MyApp.DigestWorker".
+  defp suggest_default(frag, qualifiers, conf, opts) do
+    case default_qualifier(qualifiers) do
+      {name, spec} ->
+        for {value, desc, example} <- suggest_qualifier_values(frag, spec, conf, opts) do
+          {"#{name}:#{value}", desc, example}
+        end
+
+      nil ->
+        []
+    end
   end
 
   defp suggest_path_keys(path, spec, conf, opts) do

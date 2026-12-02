@@ -27,7 +27,14 @@ Qualifiers are used to target a specific `Oban.Job` field. The available qualifi
 | `priorities:` | number from 0 to 9     | `priorities:1`          |
 | `queues:`     | queue name             | `queues:default`        |
 | `tags:`       | tag name               | `tags:super,duper`      |
-| `workers`     | worker module name     | `workers:MyApp.Worker`  |
+| `workers:`    | worker module name     | `workers:MyApp.Worker`  |
+
+Worker filters match any part of the module name without regard to case, so `workers:mailer`
+matches both `MyApp.DigestMailer` and `MyApp.ReceiptMailer`. Typing a bare term without a
+qualifier, like `Digest`, searches workers the same way.
+
+Results update as you type, after a brief pause. Press `Enter` to keep the current search as a
+filter and start another.
 
 ## Nested Args/Meta Paths
 

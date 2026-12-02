@@ -69,6 +69,30 @@ Backfill rows that link to the previous, next, and all related jobs in the seque
 each job's execution state. All three composition tools gain a filter, like `chain:1234` to help
 target all related jobs.
 
+## Unreleased
+
+### Enhancements
+
+- [Jobs] Search workers by partial name and preview results while typing
+
+  Worker filters match any part of the module name without regard to case, and a bare term
+  without a qualifier searches workers. Typing previews the search in the results and url after
+  a short pause, and `Enter` keeps it as a filter. Bare terms also suggest matching values for
+  the page's default qualifier, e.g. typing `Digest` suggests matching workers.
+
+- [Dashboard] Edit search filters in place
+
+  Clicking a filter chip moves its text back into the search input for editing, and the filter
+  stays applied while editing. Pressing `Backspace` in an empty input edits the last chip.
+
+### Bug Fixes
+
+- [Dashboard] Keep search suggestions open while interacting with the input
+
+  Clicking the focused input no longer dismisses the suggestions, picking a qualifier returns
+  focus to the input, and editing always reopens the list, so deleting a qualifier back to an
+  empty input keeps suggesting. Slow suggestion lookups are discarded once the input changes.
+
 ## v2.13.2 - 2026-11-11
 
 ### Enhancements

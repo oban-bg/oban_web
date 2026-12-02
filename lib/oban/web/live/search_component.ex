@@ -1,29 +1,44 @@
 defmodule Oban.Web.SearchComponent do
   use Oban.Web, :live_component
 
+  alias Oban.Web.Search
+
   @spinner_timeout 100
+
+  # Typing previews the search after this pause, so a fast typist triggers a single query.
+  @debounce 300
 
   @impl Phoenix.LiveComponent
   def mount(socket) do
-    {:ok, assign(socket, buffer: "", loading: false)}
+    {:ok, assign(socket, buffer: "", loading: false, preview: %{})}
   end
 
+  # Suggestions computed in the background are tagged with the buffer and params they were
+  # computed for, and dropped when either has moved on so a slow lookup never replaces a newer one.
   @impl Phoenix.LiveComponent
+  def update(%{suggest_for: suggest_for, suggestions: suggestions}, socket) do
+    if suggest_for == {socket.assigns.buffer, socket.assigns.params} do
+      {:ok, assign(socket, loading: false, suggestions: suggestions)}
+    else
+      {:ok, socket}
+    end
+  end
+
   def update(assigns, socket) do
-    suggestions =
-      Map.get_lazy(assigns, :suggestions, fn ->
-        assigns.queryable.suggest(socket.assigns.buffer, assigns.conf,
-          params: assigns.params,
-          resolver: assigns.resolver
-        )
-      end)
+    params_changed? = Map.get(socket.assigns, :params) != assigns.params
 
-    socket =
-      socket
-      |> assign(assigns)
-      |> assign(suggestions: suggestions)
+    socket = assign(socket, assigns)
 
-    {:ok, socket}
+    cond do
+      not Map.has_key?(socket.assigns, :suggestions) ->
+        {:ok, assign(socket, suggestions: suggest(socket, socket.assigns.buffer))}
+
+      params_changed? ->
+        {:ok, async_suggest(socket, socket.assigns.buffer)}
+
+      true ->
+        {:ok, socket}
+    end
   end
 
   @impl Phoenix.LiveComponent
@@ -35,6 +50,7 @@ defmodule Oban.Web.SearchComponent do
       data-shortcut={JS.focus(to: "#search-input")}
       phx-hook="Completer"
       phx-change="change"
+      phx-click-away={hide_suggest()}
       phx-submit="search"
       phx-target={@myself}
     >
@@ -52,7 +68,7 @@ defmodule Oban.Web.SearchComponent do
 
         <div class="w-full flex flex-wrap space-x-1.5">
           <.filter
-            :for={{param, terms} <- filterable(@params, @queryable)}
+            :for={{param, terms} <- filterable(committed(@params, @preview), @queryable)}
             param={param}
             terms={terms}
           />
@@ -69,7 +85,8 @@ defmodule Oban.Web.SearchComponent do
             id="search-input"
             name="terms"
             phx-blur={hide_focus()}
-            phx-debounce={100}
+            phx-click={show_focus()}
+            phx-debounce={debounce()}
             phx-focus={show_focus()}
             phx-target={@myself}
             placeholder="Add filters"
@@ -93,7 +110,7 @@ defmodule Oban.Web.SearchComponent do
         phx-click="clear"
         phx-hook="Tippy"
         phx-target={@myself}
-        type="reset"
+        type="button"
       >
         <Icons.icon name="icon-x-circle" class="w-5 h-5" />
       </button>
@@ -101,7 +118,6 @@ defmodule Oban.Web.SearchComponent do
       <div
         class="hidden absolute z-10 mt-1 w-full text-sm shadow-lg bg-white dark:bg-gray-800 focus:outline-none overflow-hidden rounded-md ring-1 ring-black/5"
         id="search-suggest"
-        phx-click-away={hide_suggest()}
       >
         <div id="search-options" class="p-2" role="listbox" aria-label="Suggestions">
           <.option
@@ -157,9 +173,19 @@ defmodule Oban.Web.SearchComponent do
   defp filter(assigns) do
     ~H"""
     <div class="my-1.5 flex items-center text-sm font-medium" id={"search-filter-#{@param}"}>
-      <span class="pl-1.5 pr-0.5 py-1 text-gray-700 dark:text-violet-950 bg-violet-100 dark:bg-violet-300 rounded-s-md whitespace-nowrap">
+      <button
+        aria-label={"Edit filter #{Oban.Web.Search.format_filter(@param, @terms)}"}
+        class="pl-1.5 pr-0.5 py-1 cursor-text text-gray-700 dark:text-violet-950 bg-violet-100 dark:bg-violet-300 hover:bg-violet-200 dark:hover:bg-violet-200 rounded-s-md whitespace-nowrap focus-visible:outline-none focus-visible:bg-violet-200"
+        data-edit-filter={@param}
+        type="button"
+        phx-click={
+          "edit-filter"
+          |> JS.push(value: %{param: @param}, target: "#search")
+          |> JS.focus(to: "#search-input")
+        }
+      >
         {Oban.Web.Search.format_filter(@param, @terms)}
-      </span>
+      </button>
 
       <button
         aria-label={"Remove filter #{Oban.Web.Search.format_filter(@param, @terms)}"}
@@ -188,8 +214,11 @@ defmodule Oban.Web.SearchComponent do
       aria-selected="false"
       class="w-full flex items-center cursor-pointer p-1 rounded-md group hover:bg-violet-500 aria-selected:bg-violet-500"
       id={"search-option-#{@index}"}
-      phx-click={JS.push("append", value: %{choice: @name})}
-      phx-target="#search"
+      phx-click={
+        "append"
+        |> JS.push(value: %{choice: @name}, target: "#search")
+        |> JS.focus(to: "#search-input")
+      }
       role="option"
       tabindex="-1"
       type="button"
@@ -220,6 +249,8 @@ defmodule Oban.Web.SearchComponent do
     </span>
     """
   end
+
+  defp debounce, do: @debounce
 
   defp clearable?(buffer, params, queryable) do
     String.length(buffer) > 0 or map_size(filterable(params, queryable)) > 0
@@ -266,7 +297,7 @@ defmodule Oban.Web.SearchComponent do
 
   defp hide_suggest do
     %JS{}
-    |> JS.hide()
+    |> JS.hide(to: "#search-suggest")
     |> JS.set_attribute({"aria-expanded", "false"}, to: "#search-input")
   end
 
@@ -278,6 +309,7 @@ defmodule Oban.Web.SearchComponent do
       socket
       |> assign(buffer: buffer)
       |> async_suggest(buffer)
+      |> live_preview(buffer)
 
     {:noreply, socket}
   end
@@ -287,7 +319,7 @@ defmodule Oban.Web.SearchComponent do
 
     {:noreply,
      socket
-     |> assign(buffer: "", loading: false, suggestions: suggestions)
+     |> assign(buffer: "", loading: false, preview: %{}, suggestions: suggestions)
      |> push_event("completed", %{buffer: ""})
      |> push_patch(to: oban_path(socket.assigns.page), replace: true)}
   end
@@ -309,18 +341,50 @@ defmodule Oban.Web.SearchComponent do
       |> assign(buffer: buffer)
       |> push_event("completed", %{buffer: buffer})
       |> async_suggest(buffer)
+      |> live_preview(buffer)
 
     {:noreply, socket}
   end
 
-  def handle_event("search", _, socket) do
-    handle_submit(socket)
+  # The submitted value wins over the buffer because Enter can land before a debounced change.
+  def handle_event("search", params, socket) do
+    socket
+    |> assign(buffer: Map.get(params, "terms", socket.assigns.buffer))
+    |> handle_submit()
   end
 
   def handle_event("remove-filter", %{"param" => param, "terms" => _}, socket) do
-    params = Map.delete(socket.assigns.params, String.to_existing_atom(param))
+    %{buffer: buffer, params: params, preview: preview} = socket.assigns
 
-    {:noreply, push_patch(socket, to: oban_path(socket.assigns.page, params), replace: true)}
+    committed = Map.delete(committed(params, preview), String.to_existing_atom(param))
+
+    {:noreply, apply_preview(socket, committed, buffer)}
+  end
+
+  # Editing a chip moves its text back into the input, like Datadog, while the filter stays
+  # applied as the live preview. Text already in the input is committed first so it isn't lost.
+  def handle_event("edit-filter", %{"param" => param}, socket) do
+    %{buffer: buffer, params: params, preview: preview, queryable: queryable} = socket.assigns
+
+    key = String.to_existing_atom(param)
+    committed = merge_params(committed(params, preview), queryable.preview(buffer))
+
+    case Map.fetch(committed, key) do
+      {:ok, terms} ->
+        buffer = edit_text(key, terms)
+
+        socket =
+          socket
+          |> assign(buffer: buffer)
+          |> push_event("completed", %{buffer: buffer})
+          |> async_suggest(buffer)
+          |> apply_preview(Map.delete(committed, key), buffer)
+
+        {:noreply, socket}
+
+      :error ->
+        {:noreply, socket}
+    end
   end
 
   # The completed event keeps the input in sync because LiveView leaves a focused input's value
@@ -329,53 +393,106 @@ defmodule Oban.Web.SearchComponent do
     %{buffer: buffer, queryable: queryable} = socket.assigns
 
     if String.ends_with?(buffer, ":") or String.ends_with?(buffer, ".") do
-      {:noreply, async_suggest(socket, buffer)}
+      {:noreply, socket |> async_suggest(buffer) |> live_preview(buffer)}
     else
-      parsed = queryable.parse(buffer)
-      params = Map.merge(socket.assigns.params, parsed, fn _key, old, new -> old ++ new end)
+      committed = committed(socket.assigns.params, socket.assigns.preview)
+      params = merge_params(committed, queryable.parse(buffer))
       suggestions = queryable.suggest("", socket.assigns.conf)
 
       {:noreply,
        socket
-       |> assign(buffer: "", loading: false, suggestions: suggestions)
+       |> assign(buffer: "", loading: false, preview: %{}, suggestions: suggestions)
        |> push_event("completed", %{buffer: ""})
        |> push_patch(to: oban_path(socket.assigns.page, params), replace: true)}
     end
   end
 
-  def handle_info({:DOWN, _ref, :process, _pid, _reason}, socket) do
-    {:noreply, socket}
+  # Previewing applies the complete terms in the buffer to the url and results while typing,
+  # without committing them as filter chips. The preview records each key's committed value so
+  # the next keystroke, or Enter, starts over from the committed params rather than stacking on
+  # top of the last preview.
+  defp live_preview(socket, buffer) do
+    %{params: params, preview: preview} = socket.assigns
+
+    apply_preview(socket, committed(params, preview), buffer)
   end
 
-  def handle_info({ref, suggestions}, socket) when is_reference(ref) do
-    {:noreply, assign(socket, loading: false, suggestions: suggestions)}
+  defp apply_preview(socket, committed, buffer) do
+    parsed = socket.assigns.queryable.preview(buffer)
+    next = merge_params(committed, parsed)
+    preview = Map.new(parsed, fn {key, _val} -> {key, Map.fetch(committed, key)} end)
+
+    socket = assign(socket, preview: preview)
+
+    if next == socket.assigns.params do
+      socket
+    else
+      push_patch(socket, to: oban_path(socket.assigns.page, next), replace: true)
+    end
   end
 
+  # Chip text that parses back to the same filter. Only path values strip quotes when parsed,
+  # so they're the only ones quoted.
+  defp edit_text(key, [path, term]) when is_list(path) and is_binary(term) do
+    if String.match?(term, ~r/[\s,]/) and not String.starts_with?(term, ~s(")) do
+      Search.format_filter(key, [path, ~s("#{term}")])
+    else
+      Search.format_filter(key, [path, term])
+    end
+  end
+
+  defp edit_text(key, terms), do: Search.format_filter(key, terms)
+
+  defp committed(params, preview) do
+    Enum.reduce(preview, params, fn
+      {key, {:ok, val}}, acc -> Map.put(acc, key, val)
+      {key, :error}, acc -> Map.delete(acc, key)
+    end)
+  end
+
+  # List values accumulate, so searching adds to filters picked elsewhere, while path values such
+  # as args.id:1 can only hold one term and are replaced.
+  defp merge_params(params, parsed) do
+    params
+    |> Map.merge(parsed, fn
+      _key, [path, _] = _old, new when is_list(path) -> new
+      _key, old, [path, _] = new when is_list(old) and is_list(path) -> new
+      _key, old, new when is_list(old) and is_list(new) -> Enum.uniq(old ++ new)
+      _key, _old, new -> new
+    end)
+    |> Map.delete(:none)
+  end
+
+  defp suggest(socket, buffer) do
+    socket.assigns.queryable.suggest(buffer, socket.assigns.conf,
+      params: socket.assigns.params,
+      resolver: socket.assigns.resolver
+    )
+  end
+
+  # The task replies only through send_update, so it's ignored when it outlives the spinner delay
+  # rather than leaving a reply message for whichever page hosts the component.
   defp async_suggest(socket, buffer) do
     self = self()
+    id = socket.assigns.id
+    suggest_for = {buffer, socket.assigns.params}
 
     fun = fn ->
-      suggestions =
-        socket.assigns.queryable.suggest(buffer, socket.assigns.conf,
-          params: socket.assigns.params,
-          resolver: socket.assigns.resolver
-        )
+      suggestions = suggest(socket, buffer)
 
-      assigns =
-        socket.assigns
-        |> Map.take(~w(id conf params queryable resolver)a)
-        |> Map.put(:loading, false)
-        |> Map.put(:suggestions, suggestions)
-
-      send_update(self, __MODULE__, assigns)
+      send_update(self, __MODULE__, id: id, suggest_for: suggest_for, suggestions: suggestions)
     end
 
-    fun
-    |> Task.async()
-    |> Task.yield(@spinner_timeout)
-    |> case do
-      nil -> assign(socket, loading: true)
-      _ok -> socket
+    task = Task.async(fun)
+
+    case Task.yield(task, @spinner_timeout) do
+      nil ->
+        Task.ignore(task)
+
+        assign(socket, loading: true)
+
+      _ok ->
+        socket
     end
   end
 end

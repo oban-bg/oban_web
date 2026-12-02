@@ -162,6 +162,147 @@ defmodule Oban.Web.Pages.Jobs.IndexTest do
       assert_jobs(live, ~w(AlphaWorker DeltaWorker GammaWorker))
     end
 
+    test "searching workers by partial name, qualified or bare", %{live: live, oban: oban} do
+      changesets = [
+        Job.new(%{ref: 1}, worker: "MyApp.DigestMailer"),
+        Job.new(%{ref: 2}, worker: "MyApp.ReceiptMailer"),
+        Job.new(%{ref: 3}, worker: "MyApp.VideoProcessor")
+      ]
+
+      Oban.insert_all(oban, changesets)
+
+      flush_reporter(oban)
+
+      click_state(live, "available")
+
+      live
+      |> form("#search")
+      |> render_submit(%{terms: "workers:mailer"})
+
+      assert_patch(live, jobs_path(state: "available", workers: "mailer"))
+      assert_jobs(live, ~w(DigestMailer ReceiptMailer), ~w(VideoProcessor))
+      assert has_element?(live, "#search-filter-workers", "workers:mailer")
+
+      live
+      |> element("#search-filter-workers button[aria-label^='Remove']")
+      |> render_click()
+
+      live
+      |> form("#search")
+      |> render_submit(%{terms: "Digest"})
+
+      assert_patch(live, jobs_path(state: "available", workers: "Digest"))
+      assert_jobs(live, ~w(DigestMailer), ~w(ReceiptMailer VideoProcessor))
+    end
+
+    test "previewing the search while typing without committing a filter", %{
+      live: live,
+      oban: oban
+    } do
+      changesets = [
+        Job.new(%{ref: 1}, worker: "MyApp.DigestMailer"),
+        Job.new(%{ref: 2}, worker: "MyApp.VideoProcessor")
+      ]
+
+      Oban.insert_all(oban, changesets)
+
+      flush_reporter(oban)
+
+      click_state(live, "available")
+
+      live
+      |> form("#search")
+      |> render_change(%{terms: "Video"})
+
+      assert_patch(live, jobs_path(state: "available", workers: "Video"))
+      assert_jobs(live, ~w(VideoProcessor), ~w(DigestMailer))
+      refute has_element?(live, "#search-filter-workers")
+
+      # An unfinished qualifier isn't applied, and clearing the input restores every job.
+      live
+      |> form("#search")
+      |> render_change(%{terms: "workers:"})
+
+      assert_patch(live, jobs_path(state: "available"))
+      assert_jobs(live, ~w(VideoProcessor DigestMailer))
+
+      live
+      |> form("#search")
+      |> render_change(%{terms: "workers:Dig"})
+
+      live
+      |> form("#search")
+      |> render_submit(%{terms: "workers:Dig"})
+
+      assert_patch(live, jobs_path(state: "available", workers: "Dig"))
+      assert has_element?(live, "#search-filter-workers", "workers:Dig")
+      assert_jobs(live, ~w(DigestMailer), ~w(VideoProcessor))
+    end
+
+    test "editing a filter chip moves it back into the input", %{live: live, oban: oban} do
+      changesets = [
+        Job.new(%{ref: 1}, worker: "MyApp.DigestMailer"),
+        Job.new(%{ref: 2}, worker: "MyApp.VideoProcessor")
+      ]
+
+      Oban.insert_all(oban, changesets)
+
+      flush_reporter(oban)
+
+      click_state(live, "available")
+
+      live
+      |> form("#search")
+      |> render_submit(%{terms: "workers:Digest"})
+
+      live
+      |> element("#search-filter-workers button[aria-label='Edit filter workers:Digest']")
+      |> render_click()
+
+      # The chip becomes editable text while the filter stays applied.
+      refute has_element?(live, "#search-filter-workers")
+      assert has_element?(live, "#search-input[value='workers:Digest']")
+      assert_jobs(live, ~w(DigestMailer), ~w(VideoProcessor))
+
+      live
+      |> form("#search")
+      |> render_submit(%{terms: "workers:Video"})
+
+      assert_patch(live, jobs_path(state: "available", workers: "Video"))
+      assert has_element?(live, "#search-filter-workers", "workers:Video")
+      assert_jobs(live, ~w(VideoProcessor), ~w(DigestMailer))
+    end
+
+    test "editing a chip commits any text still being typed", %{live: live} do
+      click_state(live, "available")
+
+      live
+      |> form("#search")
+      |> render_submit(%{terms: "queues:alpha"})
+
+      live
+      |> form("#search")
+      |> render_change(%{terms: "workers:Digest"})
+
+      refute has_element?(live, "#search-filter-workers")
+
+      live
+      |> element("#search-filter-queues button[aria-label='Edit filter queues:alpha']")
+      |> render_click()
+
+      # The typed text becomes a chip rather than being discarded, and the edited chip's text
+      # replaces it in the input.
+      assert has_element?(live, "#search-filter-workers", "workers:Digest")
+      refute has_element?(live, "#search-filter-queues")
+      assert has_element?(live, "#search-input[value='queues:alpha']")
+
+      live
+      |> form("#search")
+      |> render_submit(%{terms: "queues:gamma"})
+
+      assert_patch(live, jobs_path(state: "available", queues: "gamma", workers: "Digest"))
+    end
+
     test "the third queue column follows the selected state", %{live: live, oban: oban} do
       gossip(oban, node: "web-1", queue: "alpha")
       gossip(oban, node: "web-1", queue: "delta")

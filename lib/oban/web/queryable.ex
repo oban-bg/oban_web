@@ -49,6 +49,8 @@ defmodule Oban.Web.Queryable do
 
       def parse(terms), do: Search.parse(terms, qualifiers())
 
+      def preview(terms), do: Search.preview(terms, qualifiers())
+
       def suggest(terms, conf, opts \\ []), do: Search.suggest(terms, qualifiers(), conf, opts)
 
       @impl Queryable

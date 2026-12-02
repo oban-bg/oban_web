@@ -187,7 +187,8 @@ defmodule Oban.Web.JobQuery do
       queues: [desc: "queue name", example: "queues:default", suggest: &suggest_queues/3],
       tags: [desc: "tag name", example: "tags:super,duper", suggest: &suggest_tags/3],
       workers: [
-        desc: "worker module",
+        default: true,
+        desc: "worker module or part of one",
         example: "workers:MyApp.SomeWorker",
         suggest: &suggest_workers/3
       ],
@@ -802,11 +803,41 @@ defmodule Oban.Web.JobQuery do
     dynamic([j], ^condition and fragment("? && ?", j.tags, ^tags))
   end
 
-  defp filter({:workers, workers}, condition, _conf) do
-    dynamic([j], ^condition and j.worker in ^workers)
+  # Workers match by case-insensitive substring so a partial name like "Digest" finds every
+  # worker containing it. Queries are already bounded by the jobs query limit.
+  defp filter({:workers, workers}, condition, conf) do
+    case Enum.reject(workers, &(&1 == "")) do
+      [] ->
+        condition
+
+      workers ->
+        matches =
+          workers
+          |> Enum.map(&contains_pattern/1)
+          |> Enum.reduce(dynamic(false), fn pattern, acc ->
+            dynamic(^acc or ^worker_like(pattern, conf))
+          end)
+
+        dynamic([j], ^condition and ^matches)
+    end
   end
 
   defp filter(_, condition, _conf), do: condition
+
+  # An explicit ESCAPE character keeps matching literal regardless of backslash handling, such as
+  # MySQL's NO_BACKSLASH_ESCAPES mode. MySQL and SQLite LIKE are case-insensitive for ASCII under
+  # default collations.
+  defp worker_like(pattern, conf) when is_sqlite(conf) or is_mysql(conf) do
+    dynamic([j], fragment("? LIKE ? ESCAPE '!'", j.worker, ^pattern))
+  end
+
+  defp worker_like(pattern, _conf) do
+    dynamic([j], fragment("? ILIKE ? ESCAPE '!'", j.worker, ^pattern))
+  end
+
+  defp contains_pattern(term) do
+    "%" <> String.replace(term, ~r/[!%_]/, "!\\0") <> "%"
+  end
 
   defp gen_map(path, val) do
     gen_map(path, cast_val(val), {[], %{}})
