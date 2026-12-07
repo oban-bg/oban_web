@@ -66,12 +66,16 @@ defmodule Oban.Web.SearchComponent do
           <% end %>
         </div>
 
-        <div class="w-full flex flex-wrap space-x-1.5">
-          <.filter
-            :for={{param, terms} <- filterable(committed(@params, @preview), @queryable)}
-            param={param}
-            terms={terms}
-          />
+        <div class="w-full flex flex-wrap gap-x-1.5">
+          <%!-- Chips live in their own box so adding or removing one never moves the input, which
+          Chrome treats as a blur that drops the focus styling. --%>
+          <div id="search-filters" class="contents">
+            <.filter
+              :for={{param, terms} <- filterable(committed(@params, @preview), @queryable)}
+              param={param}
+              terms={terms}
+            />
+          </div>
 
           <input
             aria-autocomplete="list"
