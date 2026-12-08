@@ -194,6 +194,7 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         insert!(%{}, state: "executing", attempted_by: ["web.1@host", "abc-123"])
         insert!(%{}, state: "executing", attempted_by: ["web.2@host", "abc-123"])
         insert!(%{}, state: "executing", attempted_by: ["loc.8@host", "abc-123"])
+        insert!(%{}, state: "cancelled")
 
         assert [{"loc.8@host", _, _}, _, _] = suggest("nodes:")
         assert [{"web.1@host", _, _}, {"web.2@host", _, _}] = suggest("nodes:web")

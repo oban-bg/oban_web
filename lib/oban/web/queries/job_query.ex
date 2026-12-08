@@ -337,11 +337,16 @@ defmodule Oban.Web.JobQuery do
       |> distinct(true)
       |> where([j], j.state not in ~w(available scheduled))
 
+    # Jobs that left available without ever being attempted, e.g. cancelled, have no node.
     query =
       if is_sqlite(conf) or is_mysql(conf) do
-        select(query, [j], fragment("?->>'$[0]'", j.attempted_by))
+        query
+        |> select([j], fragment("?->>'$[0]'", j.attempted_by))
+        |> where([j], not is_nil(fragment("?->>'$[0]'", j.attempted_by)))
       else
-        select(query, [j], fragment("?[1]", j.attempted_by))
+        query
+        |> select([j], fragment("?[1]", j.attempted_by))
+        |> where([j], not is_nil(fragment("?[1]", j.attempted_by)))
       end
 
     :nodes
