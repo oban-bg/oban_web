@@ -11,7 +11,12 @@ const Completer = {
     // Pressing on options, chips, or the menu itself would otherwise pull focus out of the input,
     // so the press is ignored for focus purposes and the click still fires as usual.
     this.el.addEventListener("mousedown", (event) => {
-      if (event.target !== this.input) event.preventDefault()
+      if (event.target === this.input) return
+
+      event.preventDefault()
+
+      // A press on empty space around the chips should land in the input, like a text field.
+      if (!event.target.closest("button, a")) this.input.focus()
     })
 
     // Focus leaving the form closes the menu, whether by Tab, a click elsewhere, or an extension
@@ -25,6 +30,7 @@ const Completer = {
 
     this.handleEvent("completed", ({ buffer }) => {
       this.input.value = buffer
+      this.input.setSelectionRange(buffer.length, buffer.length)
     })
   },
 
@@ -100,6 +106,18 @@ const Completer = {
         event.preventDefault()
         active.click()
         break
+
+      // Deleting past the start of an empty input pulls the last chip back in for editing.
+      case "Backspace": {
+        const chips = this.el.querySelectorAll("[data-edit-filter]")
+        const last = chips[chips.length - 1]
+
+        if (this.input.value !== "" || !last) return
+
+        event.preventDefault()
+        this.pushEventTo("#search", "edit-filter", { param: last.dataset.editFilter })
+        break
+      }
 
       case "Escape":
         this.input.blur()

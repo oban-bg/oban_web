@@ -183,6 +183,29 @@ defmodule Oban.Web.Pages.Jobs.IndexTest do
       assert_patch(live, jobs_path(state: "completed"))
     end
 
+    test "editing a filter chip moves it back into the input", %{live: live} do
+      click_state(live, "available")
+
+      live
+      |> form("#search")
+      |> render_submit(%{terms: "queues:alpha"})
+
+      live
+      |> element("#search-filter-queues button[aria-label='Edit filter queues:alpha']")
+      |> render_click()
+
+      assert_patch(live, jobs_path(state: "available"))
+      refute has_element?(live, "#search-filter-queues")
+      assert has_element?(live, "#search-input[value='queues:alpha']")
+
+      live
+      |> form("#search")
+      |> render_submit(%{terms: "queues:gamma"})
+
+      assert_patch(live, jobs_path(state: "available", queues: "gamma"))
+      assert has_element?(live, "#search-filter-queues", "queues:gamma")
+    end
+
     test "the third queue column follows the selected state", %{live: live, oban: oban} do
       gossip(oban, node: "web-1", queue: "alpha")
       gossip(oban, node: "web-1", queue: "delta")
