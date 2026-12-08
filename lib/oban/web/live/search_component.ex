@@ -165,7 +165,7 @@ defmodule Oban.Web.SearchComponent do
     ~H"""
     <div class="my-1.5 flex items-center text-sm font-medium" id={"search-filter-#{@param}"}>
       <button
-        aria-label={"Edit filter #{Oban.Web.Search.format_filter(@param, @terms)}"}
+        aria-label={"Edit filter #{Search.format_filter(@param, @terms)}"}
         class="pl-1.5 pr-0.5 py-1 cursor-text text-gray-700 dark:text-violet-950 bg-violet-100 dark:bg-violet-300 hover:bg-violet-200 dark:hover:bg-violet-200 rounded-s-md whitespace-nowrap focus-visible:outline-none focus-visible:bg-violet-200"
         data-edit-filter={@param}
         type="button"
@@ -175,11 +175,11 @@ defmodule Oban.Web.SearchComponent do
           |> JS.focus(to: "#search-input")
         }
       >
-        {Oban.Web.Search.format_filter(@param, @terms)}
+        {Search.format_filter(@param, @terms)}
       </button>
 
       <button
-        aria-label={"Remove filter #{Oban.Web.Search.format_filter(@param, @terms)}"}
+        aria-label={"Remove filter #{Search.format_filter(@param, @terms)}"}
         class="flex items-center pl-0.5 pr-1 py-1 rounded-e-md text-gray-800/70 bg-violet-100 dark:bg-violet-300 hover:bg-violet-500 dark:hover:bg-violet-500 hover:text-gray-100 focus-visible:outline-none focus-visible:bg-violet-500 focus-visible:text-gray-100"
         type="button"
         phx-click="remove-filter"
@@ -356,7 +356,6 @@ defmodule Oban.Web.SearchComponent do
          socket
          |> assign(buffer: buffer)
          |> push_event("completed", %{buffer: buffer})
-         |> async_suggest(buffer)
          |> push_patch(to: oban_path(socket.assigns.page, params), replace: true)}
 
       :error ->

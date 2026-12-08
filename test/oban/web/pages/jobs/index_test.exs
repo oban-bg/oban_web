@@ -161,35 +161,30 @@ defmodule Oban.Web.Pages.Jobs.IndexTest do
       assert_patch(live, jobs_path(state: "available", queues: "alpha,delta,gamma"))
       assert_jobs(live, ~w(AlphaWorker DeltaWorker GammaWorker))
 
+      # Editing a chip pulls the filter back into the input, and submitting applies it again.
+      live
+      |> element(
+        "#search-filter-queues button[aria-label='Edit filter queues:alpha,delta,gamma']"
+      )
+      |> render_click()
+
+      assert_patch(live, jobs_path(state: "available"))
+      refute has_element?(live, "#search-filter-queues")
+      assert has_element?(live, "#search-input[value='queues:alpha,delta,gamma']")
+
+      live
+      |> form("#search")
+      |> render_submit(%{terms: "queues:alpha,gamma"})
+
+      assert_patch(live, jobs_path(state: "available", queues: "alpha,gamma"))
+      assert_jobs(live, ~w(AlphaWorker GammaWorker), ~w(DeltaWorker))
+
       # A single value qualifier replaces the current value instead.
       live
       |> form("#search")
       |> render_submit(%{terms: "state:completed"})
 
-      assert_patch(live, jobs_path(state: "completed", queues: "alpha,delta,gamma"))
-    end
-
-    test "editing a filter chip moves it back into the input", %{live: live} do
-      click_state(live, "available")
-
-      live
-      |> form("#search")
-      |> render_submit(%{terms: "queues:alpha"})
-
-      live
-      |> element("#search-filter-queues button[aria-label='Edit filter queues:alpha']")
-      |> render_click()
-
-      assert_patch(live, jobs_path(state: "available"))
-      refute has_element?(live, "#search-filter-queues")
-      assert has_element?(live, "#search-input[value='queues:alpha']")
-
-      live
-      |> form("#search")
-      |> render_submit(%{terms: "queues:gamma"})
-
-      assert_patch(live, jobs_path(state: "available", queues: "gamma"))
-      assert has_element?(live, "#search-filter-queues", "queues:gamma")
+      assert_patch(live, jobs_path(state: "completed", queues: "alpha,gamma"))
     end
 
     test "the third queue column follows the selected state", %{live: live, oban: oban} do

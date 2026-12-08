@@ -108,11 +108,12 @@ const Completer = {
         break
 
       // Deleting past the start of an empty input pulls the last chip back in for editing.
+      // A held key stops there, as repeats would outrun the round trip and pull in more chips.
       case "Backspace": {
         const chips = this.el.querySelectorAll("[data-edit-filter]")
         const last = chips[chips.length - 1]
 
-        if (this.input.value !== "" || !last) return
+        if (event.repeat || this.input.value !== "" || !last) return
 
         event.preventDefault()
         this.pushEventTo("#search", "edit-filter", { param: last.dataset.editFilter })
