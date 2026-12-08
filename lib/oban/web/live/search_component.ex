@@ -1,6 +1,8 @@
 defmodule Oban.Web.SearchComponent do
   use Oban.Web, :live_component
 
+  alias Oban.Web.Search
+
   @spinner_timeout 100
 
   @impl Phoenix.LiveComponent
@@ -162,9 +164,19 @@ defmodule Oban.Web.SearchComponent do
   defp filter(assigns) do
     ~H"""
     <div class="my-1.5 flex items-center text-sm font-medium" id={"search-filter-#{@param}"}>
-      <span class="pl-1.5 pr-0.5 py-1 text-gray-700 dark:text-violet-950 bg-violet-100 dark:bg-violet-300 rounded-s-md whitespace-nowrap">
+      <button
+        aria-label={"Edit filter #{Oban.Web.Search.format_filter(@param, @terms)}"}
+        class="pl-1.5 pr-0.5 py-1 cursor-text text-gray-700 dark:text-violet-950 bg-violet-100 dark:bg-violet-300 hover:bg-violet-200 dark:hover:bg-violet-200 rounded-s-md whitespace-nowrap focus-visible:outline-none focus-visible:bg-violet-200"
+        data-edit-filter={@param}
+        type="button"
+        phx-click={
+          "edit-filter"
+          |> JS.push(value: %{param: @param}, target: "#search")
+          |> JS.focus(to: "#search-input")
+        }
+      >
         {Oban.Web.Search.format_filter(@param, @terms)}
-      </span>
+      </button>
 
       <button
         aria-label={"Remove filter #{Oban.Web.Search.format_filter(@param, @terms)}"}
@@ -331,6 +343,27 @@ defmodule Oban.Web.SearchComponent do
     {:noreply, push_patch(socket, to: oban_path(socket.assigns.page, params), replace: true)}
   end
 
+  # Editing a chip removes the filter and moves its text into the input, so Enter puts it back.
+  def handle_event("edit-filter", %{"param" => param}, socket) do
+    key = String.to_existing_atom(param)
+
+    case Map.fetch(socket.assigns.params, key) do
+      {:ok, terms} ->
+        buffer = edit_text(key, terms)
+        params = Map.delete(socket.assigns.params, key)
+
+        {:noreply,
+         socket
+         |> assign(buffer: buffer)
+         |> push_event("completed", %{buffer: buffer})
+         |> async_suggest(buffer)
+         |> push_patch(to: oban_path(socket.assigns.page, params), replace: true)}
+
+      :error ->
+        {:noreply, socket}
+    end
+  end
+
   @impl Phoenix.LiveComponent
   def handle_async(:suggest, {:ok, suggestions}, socket) do
     {:noreply, assign(socket, loading: false, pending: false, suggestions: suggestions)}
@@ -361,6 +394,18 @@ defmodule Oban.Web.SearchComponent do
        |> push_patch(to: oban_path(socket.assigns.page, params), replace: true)}
     end
   end
+
+  # Chip text that parses back to the same filter. Only path values strip quotes when parsed,
+  # so they're the only ones quoted.
+  defp edit_text(key, [path, term]) when is_list(path) and is_binary(term) do
+    if String.match?(term, ~r/[\s,]/) and not String.starts_with?(term, ~s(")) do
+      Search.format_filter(key, [path, ~s("#{term}")])
+    else
+      Search.format_filter(key, [path, term])
+    end
+  end
+
+  defp edit_text(key, terms), do: Search.format_filter(key, terms)
 
   defp merge_params(params, parsed) do
     Map.merge(params, parsed, fn _key, old, new ->
