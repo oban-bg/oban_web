@@ -489,14 +489,6 @@ defmodule Oban.Web.JobsPage do
   # System
 
   @impl Page
-  def handle_info({ref, _val}, socket) when is_reference(ref) do
-    {:noreply, socket}
-  end
-
-  def handle_info({:DOWN, _ref, :process, _pid, :normal}, socket) do
-    {:noreply, socket}
-  end
-
   def handle_info({:flash, mode, message}, socket) do
     {:noreply, put_flash_with_clear(socket, mode, message)}
   end

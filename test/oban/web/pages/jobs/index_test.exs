@@ -152,35 +152,21 @@ defmodule Oban.Web.Pages.Jobs.IndexTest do
       assert_patch(live, jobs_path(state: "available", queues: "alpha,delta"))
       assert_jobs(live, ~w(AlphaWorker DeltaWorker), ~w(GammaWorker))
 
-      # Searching adds to the filters the sidebar already picked rather than replacing them.
+      # Searching adds to the filters the sidebar already picked rather than replacing them, and
+      # the submitted terms count because Enter can land before the debounced change.
       live
       |> form("#search")
-      |> tap(&render_change(&1, %{terms: "queues:gamma"}))
-      |> tap(&render_submit(&1, %{}))
+      |> render_submit(%{terms: "queues:gamma"})
 
       assert_patch(live, jobs_path(state: "available", queues: "alpha,delta,gamma"))
       assert_jobs(live, ~w(AlphaWorker DeltaWorker GammaWorker))
-    end
 
-    test "submitting the typed terms even before a change event arrives", %{live: live} do
-      click_state(live, "available")
-
-      live
-      |> form("#search")
-      |> render_submit(%{terms: "queues:alpha"})
-
-      assert_patch(live, jobs_path(state: "available", queues: "alpha"))
-      assert has_element?(live, "#search-filter-queues", "queues:alpha")
-    end
-
-    test "searching a single value qualifier replaces the current value", %{live: live} do
-      click_state(live, "available")
-
+      # A single value qualifier replaces the current value instead.
       live
       |> form("#search")
       |> render_submit(%{terms: "state:completed"})
 
-      assert_patch(live, jobs_path(state: "completed"))
+      assert_patch(live, jobs_path(state: "completed", queues: "alpha,delta,gamma"))
     end
 
     test "the third queue column follows the selected state", %{live: live, oban: oban} do

@@ -272,8 +272,6 @@ defmodule Oban.Web.SearchComponent do
     |> JS.show(to: "#search-suggest")
   end
 
-  # Closing the suggest menu is done with push events to allow clicking on a suggestion to fire
-  # before the menu closes.
   def hide_focus do
     %JS{}
     |> JS.add_class("ring-gray-300 dark:ring-gray-700", to: "#search-wrapper")
@@ -332,9 +330,9 @@ defmodule Oban.Web.SearchComponent do
   end
 
   # The submitted value wins over the buffer because Enter can land before a debounced change.
-  def handle_event("search", params, socket) do
+  def handle_event("search", %{"terms" => buffer}, socket) do
     socket
-    |> assign(buffer: Map.get(params, "terms", socket.assigns.buffer))
+    |> assign(buffer: buffer)
     |> handle_submit()
   end
 
@@ -364,18 +362,15 @@ defmodule Oban.Web.SearchComponent do
     end
   end
 
-  # List values accumulate, so searching adds to filters picked elsewhere, while path values such
+  # Flat lists accumulate, so searching adds to filters picked elsewhere, while path values such
   # as args.id:1 and string values such as state:completed can only hold one term and are replaced.
   defp merge_params(params, parsed) do
-    params
-    |> Map.merge(parsed, fn
-      _key, [path, _] = _old, new when is_list(path) -> new
-      _key, old, [path, _] = new when is_list(old) and is_list(path) -> new
-      _key, old, new when is_list(old) and is_list(new) -> Enum.uniq(old ++ new)
-      _key, _old, new -> new
+    Map.merge(params, parsed, fn _key, old, new ->
+      if flat_list?(old) and flat_list?(new), do: Enum.uniq(old ++ new), else: new
     end)
-    |> Map.delete(:none)
   end
+
+  defp flat_list?(value), do: is_list(value) and not Enum.any?(value, &is_list/1)
 
   defp suggest(socket, buffer) do
     socket.assigns.queryable.suggest(buffer, socket.assigns.conf,
