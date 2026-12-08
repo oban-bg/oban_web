@@ -4,6 +4,25 @@ const Completer = {
 
     this.input.addEventListener("keydown", (event) => this.keydown(event))
 
+    // Any edit, including deleting back to an empty input, should show suggestions again even if
+    // the listbox was dismissed while the input kept focus.
+    this.input.addEventListener("input", () => this.reopen())
+
+    // Pressing on options, chips, or the menu itself would otherwise pull focus out of the input,
+    // so the press is ignored for focus purposes and the click still fires as usual.
+    this.el.addEventListener("mousedown", (event) => {
+      if (event.target !== this.input) event.preventDefault()
+    })
+
+    // Focus leaving the form closes the menu, whether by Tab, a click elsewhere, or an extension
+    // like Vimium that swallows Escape and blurs the input itself. Switching windows doesn't
+    // count, so the menu is still open on return.
+    this.el.addEventListener("focusout", () => {
+      setTimeout(() => {
+        if (document.hasFocus() && !this.el.contains(document.activeElement)) this.close()
+      }, 0)
+    })
+
     this.handleEvent("completed", ({ buffer }) => {
       this.input.value = buffer
     })
@@ -39,12 +58,8 @@ const Completer = {
     }
   },
 
-  // Blur can't close the listbox because a click on an option blurs first, but a keyboard exit
-  // never lands on an option, so it closes immediately instead of leaving the list over the rows.
   close() {
-    const suggest = this.el.querySelector("#search-suggest")
-
-    this.liveSocket.execJS(suggest, suggest.getAttribute("phx-click-away"), "click")
+    this.liveSocket.execJS(this.el, this.el.getAttribute("phx-click-away"), "click")
   },
 
   keydown(event) {

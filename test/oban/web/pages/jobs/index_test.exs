@@ -162,6 +162,27 @@ defmodule Oban.Web.Pages.Jobs.IndexTest do
       assert_jobs(live, ~w(AlphaWorker DeltaWorker GammaWorker))
     end
 
+    test "submitting the typed terms even before a change event arrives", %{live: live} do
+      click_state(live, "available")
+
+      live
+      |> form("#search")
+      |> render_submit(%{terms: "queues:alpha"})
+
+      assert_patch(live, jobs_path(state: "available", queues: "alpha"))
+      assert has_element?(live, "#search-filter-queues", "queues:alpha")
+    end
+
+    test "searching a single value qualifier replaces the current value", %{live: live} do
+      click_state(live, "available")
+
+      live
+      |> form("#search")
+      |> render_submit(%{terms: "state:completed"})
+
+      assert_patch(live, jobs_path(state: "completed"))
+    end
+
     test "the third queue column follows the selected state", %{live: live, oban: oban} do
       gossip(oban, node: "web-1", queue: "alpha")
       gossip(oban, node: "web-1", queue: "delta")

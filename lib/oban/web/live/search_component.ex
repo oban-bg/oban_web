@@ -8,22 +8,32 @@ defmodule Oban.Web.SearchComponent do
     {:ok, assign(socket, buffer: "", loading: false)}
   end
 
+  # Suggestions computed in the background are tagged with the buffer and params they were
+  # computed for, and dropped when either has moved on so a slow lookup never replaces a newer one.
   @impl Phoenix.LiveComponent
+  def update(%{suggest_for: suggest_for, suggestions: suggestions}, socket) do
+    if suggest_for == {socket.assigns.buffer, socket.assigns.params} do
+      {:ok, assign(socket, loading: false, suggestions: suggestions)}
+    else
+      {:ok, socket}
+    end
+  end
+
   def update(assigns, socket) do
-    suggestions =
-      Map.get_lazy(assigns, :suggestions, fn ->
-        assigns.queryable.suggest(socket.assigns.buffer, assigns.conf,
-          params: assigns.params,
-          resolver: assigns.resolver
-        )
-      end)
+    params_changed? = Map.get(socket.assigns, :params) != assigns.params
 
-    socket =
-      socket
-      |> assign(assigns)
-      |> assign(suggestions: suggestions)
+    socket = assign(socket, assigns)
 
-    {:ok, socket}
+    cond do
+      not Map.has_key?(socket.assigns, :suggestions) ->
+        {:ok, assign(socket, suggestions: suggest(socket, socket.assigns.buffer))}
+
+      params_changed? ->
+        {:ok, async_suggest(socket, socket.assigns.buffer)}
+
+      true ->
+        {:ok, socket}
+    end
   end
 
   @impl Phoenix.LiveComponent
@@ -35,6 +45,7 @@ defmodule Oban.Web.SearchComponent do
       data-shortcut={JS.focus(to: "#search-input")}
       phx-hook="Completer"
       phx-change="change"
+      phx-click-away={hide_suggest()}
       phx-submit="search"
       phx-target={@myself}
     >
@@ -50,12 +61,16 @@ defmodule Oban.Web.SearchComponent do
           <% end %>
         </div>
 
-        <div class="w-full flex flex-wrap space-x-1.5">
-          <.filter
-            :for={{param, terms} <- filterable(@params, @queryable)}
-            param={param}
-            terms={terms}
-          />
+        <div class="w-full pr-8 flex flex-wrap gap-x-1.5">
+          <%!-- Chips live in their own box so adding or removing one never moves the input, which
+          Chrome treats as a blur that drops the focus styling. --%>
+          <div id="search-filters" class="contents">
+            <.filter
+              :for={{param, terms} <- filterable(@params, @queryable)}
+              param={param}
+              terms={terms}
+            />
+          </div>
 
           <input
             aria-autocomplete="list"
@@ -69,6 +84,7 @@ defmodule Oban.Web.SearchComponent do
             id="search-input"
             name="terms"
             phx-blur={hide_focus()}
+            phx-click={show_focus()}
             phx-debounce={100}
             phx-focus={show_focus()}
             phx-target={@myself}
@@ -93,7 +109,7 @@ defmodule Oban.Web.SearchComponent do
         phx-click="clear"
         phx-hook="Tippy"
         phx-target={@myself}
-        type="reset"
+        type="button"
       >
         <Icons.icon name="icon-x-circle" class="w-5 h-5" />
       </button>
@@ -101,7 +117,6 @@ defmodule Oban.Web.SearchComponent do
       <div
         class="hidden absolute z-10 mt-1 w-full text-sm shadow-lg bg-white dark:bg-gray-800 focus:outline-none overflow-hidden rounded-md ring-1 ring-black/5"
         id="search-suggest"
-        phx-click-away={hide_suggest()}
       >
         <div id="search-options" class="p-2" role="listbox" aria-label="Suggestions">
           <.option
@@ -188,8 +203,11 @@ defmodule Oban.Web.SearchComponent do
       aria-selected="false"
       class="w-full flex items-center cursor-pointer p-1 rounded-md group hover:bg-violet-500 aria-selected:bg-violet-500"
       id={"search-option-#{@index}"}
-      phx-click={JS.push("append", value: %{choice: @name})}
-      phx-target="#search"
+      phx-click={
+        "append"
+        |> JS.push(value: %{choice: @name}, target: "#search")
+        |> JS.focus(to: "#search-input")
+      }
       role="option"
       tabindex="-1"
       type="button"
@@ -266,7 +284,7 @@ defmodule Oban.Web.SearchComponent do
 
   defp hide_suggest do
     %JS{}
-    |> JS.hide()
+    |> JS.hide(to: "#search-suggest")
     |> JS.set_attribute({"aria-expanded", "false"}, to: "#search-input")
   end
 
@@ -313,8 +331,11 @@ defmodule Oban.Web.SearchComponent do
     {:noreply, socket}
   end
 
-  def handle_event("search", _, socket) do
-    handle_submit(socket)
+  # The submitted value wins over the buffer because Enter can land before a debounced change.
+  def handle_event("search", params, socket) do
+    socket
+    |> assign(buffer: Map.get(params, "terms", socket.assigns.buffer))
+    |> handle_submit()
   end
 
   def handle_event("remove-filter", %{"param" => param, "terms" => _}, socket) do
@@ -332,7 +353,7 @@ defmodule Oban.Web.SearchComponent do
       {:noreply, async_suggest(socket, buffer)}
     else
       parsed = queryable.parse(buffer)
-      params = Map.merge(socket.assigns.params, parsed, fn _key, old, new -> old ++ new end)
+      params = merge_params(socket.assigns.params, parsed)
       suggestions = queryable.suggest("", socket.assigns.conf)
 
       {:noreply,
@@ -343,39 +364,49 @@ defmodule Oban.Web.SearchComponent do
     end
   end
 
-  def handle_info({:DOWN, _ref, :process, _pid, _reason}, socket) do
-    {:noreply, socket}
+  # List values accumulate, so searching adds to filters picked elsewhere, while path values such
+  # as args.id:1 and string values such as state:completed can only hold one term and are replaced.
+  defp merge_params(params, parsed) do
+    params
+    |> Map.merge(parsed, fn
+      _key, [path, _] = _old, new when is_list(path) -> new
+      _key, old, [path, _] = new when is_list(old) and is_list(path) -> new
+      _key, old, new when is_list(old) and is_list(new) -> Enum.uniq(old ++ new)
+      _key, _old, new -> new
+    end)
+    |> Map.delete(:none)
   end
 
-  def handle_info({ref, suggestions}, socket) when is_reference(ref) do
-    {:noreply, assign(socket, loading: false, suggestions: suggestions)}
+  defp suggest(socket, buffer) do
+    socket.assigns.queryable.suggest(buffer, socket.assigns.conf,
+      params: socket.assigns.params,
+      resolver: socket.assigns.resolver
+    )
   end
 
+  # The task replies only through send_update, so it's ignored when it outlives the spinner delay
+  # rather than leaving a reply message for whichever page hosts the component.
   defp async_suggest(socket, buffer) do
     self = self()
+    id = socket.assigns.id
+    suggest_for = {buffer, socket.assigns.params}
 
     fun = fn ->
-      suggestions =
-        socket.assigns.queryable.suggest(buffer, socket.assigns.conf,
-          params: socket.assigns.params,
-          resolver: socket.assigns.resolver
-        )
+      suggestions = suggest(socket, buffer)
 
-      assigns =
-        socket.assigns
-        |> Map.take(~w(id conf params queryable resolver)a)
-        |> Map.put(:loading, false)
-        |> Map.put(:suggestions, suggestions)
-
-      send_update(self, __MODULE__, assigns)
+      send_update(self, __MODULE__, id: id, suggest_for: suggest_for, suggestions: suggestions)
     end
 
-    fun
-    |> Task.async()
-    |> Task.yield(@spinner_timeout)
-    |> case do
-      nil -> assign(socket, loading: true)
-      _ok -> socket
+    task = Task.async(fun)
+
+    case Task.yield(task, @spinner_timeout) do
+      nil ->
+        Task.ignore(task)
+
+        assign(socket, loading: true)
+
+      _ok ->
+        socket
     end
   end
 end
