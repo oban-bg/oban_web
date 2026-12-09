@@ -49,7 +49,7 @@ defmodule Oban.Web.Jobs.ChartComponent do
     socket =
       socket
       |> assign(conf: assigns.conf, os_time: assigns.os_time, params: assigns.params)
-      |> assign(filter_params: JobQuery.expand_workers(assigns.params, assigns.conf))
+      |> assign(filter_params: JobQuery.expand_patterns(assigns.params, assigns.conf))
       |> assign_new(:grouping, fn -> init_lazy(:grouping, assigns, "auto", groupings()) end)
       |> assign_new(:period, fn -> init_lazy(:period, assigns, hd(periods()), periods()) end)
       |> assign_new(:series, fn -> init_lazy(:series, assigns, default_series, series()) end)

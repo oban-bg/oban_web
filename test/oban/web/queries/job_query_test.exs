@@ -201,7 +201,11 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         insert!(%{}, state: "cancelled")
 
         assert [{"loc.8@host", _, _}, _, _] = suggest("nodes:")
-        assert [{"web.1@host", _, _}, {"web.2@host", _, _}] = suggest("nodes:web")
+
+        assert [{"web.1@host", _, _}, {"web.2@host", _, _}, {"*web*", _, _}] =
+                 suggest("nodes:web")
+
+        assert [{"web.*", "all 2 matching nodes", _}, _, _] = suggest("nodes:web.*")
         assert [{"web.1@host", _, _}, _] = suggest("nodes:web.1")
       end
 
@@ -215,6 +219,7 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         assert [{"alpha", _, _}, _, _] = suggest("queues:")
         assert [{"alpha", _, _}] = suggest("queues:alph")
         assert [{"delta", _, _}, _] = suggest("queues:delta")
+        assert [{"*lta", "1 matching queue", _}, {"delta", _, _}] = suggest("queues:*lta")
       end
 
       test "suggesting tags" do
@@ -254,8 +259,8 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
       test "suggesting workers that reported metrics before the hint window caught up" do
         insert!(%{}, worker: MyApp.Alpha)
 
-        record_worker("MyApp.Alpha")
-        record_worker("MyApp.Gamma")
+        record_label("worker", "MyApp.Alpha")
+        record_label("worker", "MyApp.Gamma")
 
         assert ~w(MyApp.Alpha MyApp.Gamma) == sorted_suggest("workers:")
         assert [{"MyApp.Gamma", _, _} | _] = suggest("workers:Gamma")
@@ -329,6 +334,12 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         assert [2] = filter_refs(nodes: ~w(worker.2))
         assert [1, 2] = filter_refs(nodes: ~w(worker.1 worker.2))
         assert [] = filter_refs(nodes: ~w(web.1))
+
+        record_label("node", "worker.1")
+        record_label("node", "worker.2")
+
+        assert [1, 2] = filter_refs(nodes: ~w(worker.*))
+        assert [2] = filter_refs(nodes: ~w(*.2))
       end
 
       test "filtering by priority" do
@@ -350,6 +361,8 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         assert [2] = filter_refs(queues: ~w(gamma))
         assert [1, 2] = filter_refs(queues: ~w(alpha gamma))
         assert [] = filter_refs(queues: ~w(delta))
+        assert [1, 2] = filter_refs(queues: ~w(*a))
+        assert [2] = filter_refs(queues: ~w(gam*))
       end
 
       test "filtering by state" do
@@ -575,17 +588,17 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
       end
     end
 
-    # Worker suggestions and patterns read recent labels from metrics, which needs a running instance.
+    # Suggestions and patterns read recent labels from metrics, which needs a running instance.
     defp start_metrics(_context) do
       start_supervised_oban!(name: @conf.name, repo: @repo, engine: @engine)
 
       :ok
     end
 
-    defp record_worker(worker) do
+    defp record_label(label, value) do
       @conf.name
       |> Oban.Registry.via(Oban.Met.Recorder)
-      |> Oban.Met.Recorder.store(:exec_count, Oban.Met.Values.Gauge.new(1), %{"worker" => worker})
+      |> Oban.Met.Recorder.store(:exec_count, Oban.Met.Values.Gauge.new(1), %{label => value})
     end
 
     defp insert!(args, opts \\ []) do

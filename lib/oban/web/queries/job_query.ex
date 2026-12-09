@@ -154,6 +154,8 @@ defmodule Oban.Web.JobQuery do
     {"9", "negligible", "priorities:9"}
   ]
 
+  @pattern_labels %{nodes: "node", queues: "queue", workers: "worker"}
+
   # Searching
 
   @impl Queryable
@@ -177,19 +179,27 @@ defmodule Oban.Web.JobQuery do
         suggest: &suggest_meta_vals/4,
         suggest_keys: &suggest_meta_keys/3
       ],
-      nodes: [desc: "host name", example: "nodes:machine@somehost", suggest: &suggest_nodes/3],
+      nodes: [
+        desc: "host name",
+        example: "nodes:machine@somehost",
+        suggest: &suggest_known(:nodes, &1, &2, &3)
+      ],
       priorities: [
         desc: "number from 0 to 9",
         example: "priorities:1",
         suggest: @suggest_priority,
         parse: :ints
       ],
-      queues: [desc: "queue name", example: "queues:default", suggest: &suggest_queues/3],
+      queues: [
+        desc: "queue name",
+        example: "queues:default",
+        suggest: &suggest_known(:queues, &1, &2, &3)
+      ],
       tags: [desc: "tag name", example: "tags:super,duper", suggest: &suggest_tags/3],
       workers: [
         desc: "worker module",
         example: "workers:MyApp.SomeWorker",
-        suggest: &suggest_workers/3
+        suggest: &suggest_known(:workers, &1, &2, &3)
       ],
       state: [hidden: true, parse: :string],
       archive: [hidden: true, parse: :string]
@@ -330,42 +340,6 @@ defmodule Oban.Web.JobQuery do
     |> Search.restrict_suggestions(frag)
   end
 
-  defp suggest_nodes(frag, conf, opts) do
-    query =
-      :nodes
-      |> hint_limit_query(opts, conf)
-      |> distinct(true)
-      |> where([j], j.state not in ~w(available scheduled))
-
-    # Jobs that left available without ever being attempted, e.g. cancelled, have no node.
-    query =
-      if is_sqlite(conf) or is_mysql(conf) do
-        query
-        |> select([j], fragment("?->>'$[0]'", j.attempted_by))
-        |> where([j], not is_nil(fragment("?->>'$[0]'", j.attempted_by)))
-      else
-        query
-        |> select([j], fragment("?[1]", j.attempted_by))
-        |> where([j], not is_nil(fragment("?[1]", j.attempted_by)))
-      end
-
-    :nodes
-    |> cache_query(query, conf, opts)
-    |> Search.restrict_suggestions(frag)
-  end
-
-  defp suggest_queues(frag, conf, opts) do
-    query =
-      :queues
-      |> hint_limit_query(opts, conf)
-      |> select([j], j.queue)
-      |> distinct(true)
-
-    :queues
-    |> cache_query(query, conf, opts)
-    |> Search.restrict_suggestions(frag)
-  end
-
   defp suggest_tags(frag, conf, opts) do
     query = hint_limit_query(:tags, opts, conf)
 
@@ -391,53 +365,83 @@ defmodule Oban.Web.JobQuery do
     |> Search.restrict_suggestions(frag)
   end
 
-  defp suggest_workers(frag, conf, opts) do
-    known = known_workers(conf, opts)
+  defp suggest_known(field, frag, conf, opts) do
+    known = known_values(field, conf, opts)
 
     if Search.glob?(frag) do
       matches = Search.glob_filter(known, frag)
 
-      pattern_suggestion(frag, matches) ++ Search.restrict_suggestions(matches, "")
+      pattern_suggestion(field, frag, matches) ++ Search.restrict_suggestions(matches, "")
     else
-      Search.restrict_suggestions(known, frag) ++ wrapping_suggestion(frag, known)
+      Search.restrict_suggestions(known, frag) ++ wrapping_suggestion(field, frag, known)
     end
   end
 
-  defp wrapping_suggestion("", _known), do: []
+  defp wrapping_suggestion(_field, "", _known), do: []
 
-  defp wrapping_suggestion(frag, known) do
+  defp wrapping_suggestion(field, frag, known) do
     pattern = "*#{frag}*"
 
     case Search.glob_filter(known, pattern) do
-      [_, _ | _] = matches -> pattern_suggestion(pattern, matches)
+      [_, _ | _] = matches -> pattern_suggestion(field, pattern, matches)
       _lone -> []
     end
   end
 
-  defp pattern_suggestion(_pattern, []), do: []
-  defp pattern_suggestion(pattern, [_match]), do: [{pattern, "1 matching worker", ""}]
+  defp pattern_suggestion(_field, _pattern, []), do: []
 
-  defp pattern_suggestion(pattern, matches) do
-    [{pattern, "all #{length(matches)} matching workers", ""}]
+  defp pattern_suggestion(field, pattern, [_match]) do
+    [{pattern, "1 matching #{@pattern_labels[field]}", ""}]
+  end
+
+  defp pattern_suggestion(field, pattern, matches) do
+    [{pattern, "all #{length(matches)} matching #{@pattern_labels[field]}s", ""}]
   end
 
   # Hints are limited to semi-recent rows, and the result is cached for several minutes. Metrics
-  # include recently handled workers. Together they cover a broader range of workers, and filter
-  # options refresh faster without busting the cache.
-  defp known_workers(conf, opts) do
-    query =
-      :workers
-      |> hint_limit_query(opts, conf)
-      |> select([j], j.worker)
-      |> distinct(true)
-
-    cached = cache_query(:workers, query, conf, opts)
+  # include recently active nodes, queues, and workers. Together they cover a broader range of
+  # values, and filter options refresh faster without busting the cache.
+  defp known_values(field, conf, opts) do
+    cached = cache_query(field, known_query(field, conf, opts), conf, opts)
 
     if Keyword.get(opts, :archive, false) do
       cached
     else
-      Enum.uniq(cached ++ Met.labels(conf.name, "worker"))
+      Enum.uniq(cached ++ Met.labels(conf.name, Map.fetch!(@pattern_labels, field)))
     end
+  end
+
+  defp known_query(:nodes, conf, opts) do
+    query =
+      :nodes
+      |> hint_limit_query(opts, conf)
+      |> distinct(true)
+      |> where([j], j.state not in ~w(available scheduled))
+
+    # Jobs that left available without ever being attempted, e.g. cancelled, have no node.
+    if is_sqlite(conf) or is_mysql(conf) do
+      query
+      |> select([j], fragment("?->>'$[0]'", j.attempted_by))
+      |> where([j], not is_nil(fragment("?->>'$[0]'", j.attempted_by)))
+    else
+      query
+      |> select([j], fragment("?[1]", j.attempted_by))
+      |> where([j], not is_nil(fragment("?[1]", j.attempted_by)))
+    end
+  end
+
+  defp known_query(:queues, conf, opts) do
+    :queues
+    |> hint_limit_query(opts, conf)
+    |> select([j], j.queue)
+    |> distinct(true)
+  end
+
+  defp known_query(:workers, conf, opts) do
+    :workers
+    |> hint_limit_query(opts, conf)
+    |> select([j], j.worker)
+    |> distinct(true)
   end
 
   defp cache_query(key, query, conf, opts) do
@@ -503,33 +507,29 @@ defmodule Oban.Web.JobQuery do
   end
 
   @doc """
-  Swap worker patterns such as `*Digest*` for the names of the known workers they match.
+  Swap node, queue, and worker patterns such as `*Digest*` for the known names they match.
 
-  Queries and metrics both filter workers by exact name, so a pattern is resolved to names up
-  front and everything downstream stays an exact match. A pattern that matches nothing is left
-  in place, because it can't be a module name and so matches no jobs either.
+  Queries and metrics both filter by exact name, so a pattern is resolved to names up front and
+  everything downstream stays an exact match. A pattern that matches nothing is left in place,
+  because it can't be a real name and so matches no jobs either.
   """
-  def expand_workers(params, conf, opts \\ [])
+  def expand_patterns(params, conf, opts \\ []) do
+    opts = with_source(opts, params)
 
-  def expand_workers(%{workers: workers} = params, conf, opts) do
-    workers = List.wrap(workers)
+    Enum.reduce(Map.take(params, Map.keys(@pattern_labels)), params, fn {field, terms}, acc ->
+      terms = List.wrap(terms)
 
-    if Enum.any?(workers, &Search.glob?/1) do
-      known = known_workers(conf, with_source(opts, params))
-
-      case Search.expand_globs(workers, known) do
-        [] -> params
-        expanded -> %{params | workers: expanded}
+      with true <- Enum.any?(terms, &Search.glob?/1),
+           [_ | _] = expanded <- Search.expand_globs(terms, known_values(field, conf, opts)) do
+        Map.put(acc, field, expanded)
+      else
+        _unmatched -> acc
       end
-    else
-      params
-    end
+    end)
   end
 
-  def expand_workers(params, _conf, _opts), do: params
-
   defp conditions(params, conf, opts) do
-    params = expand_workers(params, conf, opts)
+    params = expand_patterns(params, conf, opts)
 
     params
     |> Enum.reduce(true, &filter(&1, &2, conf))
