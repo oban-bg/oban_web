@@ -243,6 +243,12 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         assert [{"MyApp.Alpha", _, _}, _, _] = suggest("workers:")
         assert [{"MyApp.Alpha", _, _}, _, _, {"*My*", _, _}] = suggest("workers:My")
         assert [{"MyApp.Delta", _, _}] = suggest("workers:Delta")
+        assert [{"*a", "all 3 matching workers", _}, _, _, _] = suggest("workers:*a")
+
+        assert [{"*.del*", "1 matching worker", _}, {"MyApp.Delta", _, _}] =
+                 suggest("workers:*.del*")
+
+        assert [] = suggest("workers:*missing*")
       end
 
       test "suggesting workers that reported metrics before the hint window caught up" do
@@ -271,36 +277,9 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
       end
     end
 
-    describe "worker patterns with #{inspect(repo)}" do
+    describe "all_jobs/2" do
       setup :start_metrics
 
-      test "filtering and suggesting by pattern" do
-        insert!(%{ref: 1}, worker: MyApp.Api.Digest)
-        insert!(%{ref: 2}, worker: MyApp.Api.Sync)
-        insert!(%{ref: 3}, worker: MyApp.DigestMailer)
-
-        refs = fn workers ->
-          %{state: "available", workers: workers}
-          |> JobQuery.all_jobs(@conf)
-          |> Enum.map(& &1.args["ref"])
-          |> Enum.sort()
-        end
-
-        assert [1, 3] == refs.(~w(*digest*))
-        assert [1, 2] == refs.(~w(MyApp.Api.*))
-        assert [1, 2, 3] == refs.(~w(*digest* MyApp.Api.Sync))
-        assert [] == refs.(~w(*missing*))
-
-        names = fn terms -> terms |> JobQuery.suggest(@conf) |> Enum.map(&elem(&1, 0)) end
-
-        assert ~w(MyApp.DigestMailer MyApp.Api.Digest *Digest*) == names.("workers:Digest")
-        assert ~w(MyApp.Api.* MyApp.Api.Digest MyApp.Api.Sync) == names.("workers:MyApp.Api.*")
-        assert [] == names.("workers:*missing*")
-        refute "*Sync*" in names.("workers:Sync")
-      end
-    end
-
-    describe "all_jobs/2" do
       defp filter_refs(params, opts \\ []) do
         params =
           params
@@ -403,6 +382,9 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         assert [2] = filter_refs(workers: ~w(MyApp.VideoB))
         assert [1, 2] = filter_refs(workers: ~w(MyApp.VideoA MyApp.VideoB))
         assert [] = filter_refs(workers: ~w(MyApp.Video))
+        assert [1, 2] = filter_refs(workers: ~w(*video*))
+        assert [1, 2] = filter_refs(workers: ~w(*.videoa MyApp.VideoB))
+        assert [] = filter_refs(workers: ~w(*missing*))
       end
 
       test "searching within args sub-fields" do
@@ -568,6 +550,8 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
     end
 
     describe "matching_job_ids/4" do
+      setup :start_metrics
+
       test "narrowing ids to those within the current filters" do
         job_1 = insert!(%{ref: 1}, worker: MyApp.VideoA)
         job_2 = insert!(%{ref: 2}, worker: MyApp.VideoB)
@@ -585,12 +569,13 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
 
         assert [job_1.id, job_2.id] == matching_ids.(all_ids, %{})
         assert [job_2.id] == matching_ids.(all_ids, %{workers: ~w(MyApp.VideoB)})
+        assert [job_2.id] == matching_ids.(all_ids, %{workers: ~w(*videob)})
         assert [job_3.id] == matching_ids.(all_ids, %{state: "completed"})
         assert [job_1.id] == matching_ids.([job_1.id], %{})
       end
     end
 
-    # Worker suggestions read recent labels from metrics, which needs a running instance.
+    # Worker suggestions and patterns read recent labels from metrics, which needs a running instance.
     defp start_metrics(_context) do
       start_supervised_oban!(name: @conf.name, repo: @repo, engine: @engine)
 

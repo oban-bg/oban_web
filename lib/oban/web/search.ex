@@ -161,22 +161,23 @@ defmodule Oban.Web.Search do
   def glob?(term), do: is_binary(term) and String.contains?(term, "*")
 
   @doc """
+  Keep the known values that match a pattern, where `*` stands for any run of characters and
+  case is ignored.
+  """
+  def glob_filter(known, pattern), do: Enum.filter(known, &glob_match?(&1, pattern))
+
+  @doc """
   Replace each pattern in a list of terms with the known values it matches.
 
   Exact terms pass through untouched, whether or not they're among the known values.
   """
   def expand_globs(terms, known) do
     terms
-    |> Enum.flat_map(fn term ->
-      if glob?(term), do: Enum.filter(known, &glob_match?(&1, term)), else: [term]
-    end)
+    |> Enum.flat_map(fn term -> if glob?(term), do: glob_filter(known, term), else: [term] end)
     |> Enum.uniq()
   end
 
-  @doc """
-  Check a value against a pattern where `*` stands for any run of characters, ignoring case.
-  """
-  def glob_match?(value, pattern) do
+  defp glob_match?(value, pattern) do
     [head | segments] = pattern |> String.downcase() |> String.split("*")
 
     value = String.downcase(value)
