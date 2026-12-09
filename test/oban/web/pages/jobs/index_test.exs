@@ -85,6 +85,25 @@ defmodule Oban.Web.Pages.Jobs.IndexTest do
       assert_jobs(live, ~w(AlphaWorker DeltaWorker GammaWorker))
     end
 
+    test "filtering jobs by a worker pattern", %{live: live, oban: oban} do
+      insert_job!([ref: 1], worker: MyApp.Api.Digest)
+      insert_job!([ref: 2], worker: MyApp.Api.Sync)
+      insert_job!([ref: 3], worker: MyApp.DigestMailer)
+
+      record(oban, "exec_count", 1, %{"state" => "available", "worker" => "MyApp.Api.Digest"})
+      record(oban, "exec_count", 1, %{"state" => "available", "worker" => "MyApp.Api.Sync"})
+      record(oban, "exec_count", 1, %{"state" => "available", "worker" => "MyApp.DigestMailer"})
+
+      render_patch(live, jobs_path(workers: "*digest*", state: "available"))
+
+      assert_jobs(live, ~w(MyApp.Api.Digest MyApp.DigestMailer), ~w(MyApp.Api.Sync))
+      assert has_element?(live, "#search-filter-workers", "workers:*digest*")
+      assert has_element?(live, "#chart-h", "by Worker")
+
+      assert_push_event(live, "chart-change", %{group: "worker", points: points})
+      assert ~w(MyApp.Api.Digest MyApp.DigestMailer) == Enum.map(points, & &1.label)
+    end
+
     test "indicating rescued and orphaned jobs", %{live: live, oban: oban} do
       now = DateTime.utc_now()
 

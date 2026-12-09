@@ -2,7 +2,7 @@ defmodule Oban.Web.Jobs.ChartComponent do
   use Oban.Web, :live_component
 
   alias Oban.Met
-  alias Oban.Web.Colors
+  alias Oban.Web.{Colors, JobQuery}
   alias Oban.Web.Components.Core
   alias Oban.Web.Timing
 
@@ -49,6 +49,7 @@ defmodule Oban.Web.Jobs.ChartComponent do
     socket =
       socket
       |> assign(conf: assigns.conf, os_time: assigns.os_time, params: assigns.params)
+      |> assign(filter_params: JobQuery.expand_workers(assigns.params, assigns.conf))
       |> assign_new(:grouping, fn -> init_lazy(:grouping, assigns, "auto", groupings()) end)
       |> assign_new(:period, fn -> init_lazy(:period, assigns, hd(periods()), periods()) end)
       |> assign_new(:series, fn -> init_lazy(:series, assigns, default_series, series()) end)
@@ -383,7 +384,7 @@ defmodule Oban.Web.Jobs.ChartComponent do
     assign(socket, datasets: datasets, truncated: truncated)
   end
 
-  defp resolve_group(%{grouping: "auto", params: params}), do: derive_group(params)
+  defp resolve_group(%{grouping: "auto", filter_params: params}), do: derive_group(params)
   defp resolve_group(%{grouping: grouping}), do: grouping
 
   defp derive_group(params) do
@@ -395,7 +396,7 @@ defmodule Oban.Web.Jobs.ChartComponent do
   # Slices are labelled from the same snapped time the query runs at, so a payload triggered by
   # a patch lines up with those from refreshes instead of trailing them by a step.
   defp datasets(assigns) do
-    %{group: group, params: params} = assigns
+    %{group: group, filter_params: params} = assigns
 
     step = period_to_step(assigns.period)
     cols = assigns.max_cols
@@ -626,7 +627,7 @@ defmodule Oban.Web.Jobs.ChartComponent do
   end
 
   defp data_key(assigns) do
-    %{group: group, ntile: ntile, params: params, period: period, series: series} = assigns
+    %{group: group, ntile: ntile, filter_params: params, period: period, series: series} = assigns
 
     filters = params_to_filters(params) ++ state_filter(group, Map.get(params, :state))
 

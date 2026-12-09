@@ -44,4 +44,20 @@ defmodule Oban.Web.SearchTest do
       assert ~s(args.account:"A,B,C") == append("args.account:A", "A,B,C", @known)
     end
   end
+
+  describe "expand_globs/2" do
+    @known ~w(MyApp.Api.Digest MyApp.Api.Sync MyApp.DigestMailer Other.Worker)
+
+    test "replacing patterns with the known values they match" do
+      expand = &Search.expand_globs(&1, @known)
+
+      assert ~w(MyApp.Api.Digest MyApp.DigestMailer) == expand.(~w(*digest*))
+      assert ~w(MyApp.Api.Digest MyApp.Api.Sync) == expand.(~w(MyApp.Api.*))
+      assert ~w(MyApp.Api.Digest) == expand.(~w(*.digest))
+      assert ~w(MyApp.Api.Digest MyApp.DigestMailer) == expand.(~w(my*app*digest*))
+      assert ~w(Unknown.Worker Other.Worker) == expand.(~w(Unknown.Worker other*))
+      assert ~w(MyApp.Api.Sync) == expand.(~w(MyApp.Api.Sync *sync))
+      assert [] == expand.(~w(*missing* *Api))
+    end
+  end
 end

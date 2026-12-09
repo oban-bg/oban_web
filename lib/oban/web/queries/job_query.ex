@@ -391,11 +391,62 @@ defmodule Oban.Web.JobQuery do
     |> Search.restrict_suggestions(frag)
   end
 
-  defp suggest_workers(frag, conf, opts) do
+  defp suggest_workers("", conf, opts) do
     conf
     |> known_workers(opts)
-    |> Search.restrict_suggestions(frag)
+    |> Search.restrict_suggestions("")
   end
+
+  # A typed pattern leads, followed by the workers it would match, so completing keeps it. A
+  # plain fragment offers its wrapping pattern last, leaving completion on the closest name.
+  defp suggest_workers(frag, conf, opts) do
+    known = known_workers(conf, opts)
+
+    if Search.glob?(frag) do
+      matches = Search.expand_globs([frag], known)
+
+      pattern_suggestion(frag, matches, 1) ++ Search.restrict_suggestions(matches, "")
+    else
+      pattern = "*#{frag}*"
+      matches = Search.expand_globs([pattern], known)
+
+      Search.restrict_suggestions(known, frag) ++ pattern_suggestion(pattern, matches, 2)
+    end
+  end
+
+  defp pattern_suggestion(pattern, matches, minimum) do
+    case length(matches) do
+      count when count < minimum -> []
+      1 -> [{pattern, "1 matching worker", ""}]
+      count -> [{pattern, "all #{count} matching workers", ""}]
+    end
+  end
+
+  @doc """
+  Swap worker patterns such as `*Digest*` for the names of the known workers they match.
+
+  Queries and metrics both filter workers by exact name, so a pattern is resolved to names up
+  front and everything downstream stays an exact match. A pattern that matches nothing is left
+  in place, because it can't be a module name and so matches no jobs either.
+  """
+  def expand_workers(params, conf, opts \\ [])
+
+  def expand_workers(%{workers: workers} = params, conf, opts) do
+    workers = List.wrap(workers)
+
+    if Enum.any?(workers, &Search.glob?/1) do
+      known = known_workers(conf, with_source(opts, params))
+
+      case Search.expand_globs(workers, known) do
+        [] -> params
+        expanded -> %{params | workers: expanded}
+      end
+    else
+      params
+    end
+  end
+
+  def expand_workers(params, _conf, _opts), do: params
 
   # Hints are limited to semi-recent rows, and the result is cached for several minutes. Metrics
   # include recently handled workers. Together they cover a broader range of workers, and filter
@@ -425,7 +476,7 @@ defmodule Oban.Web.JobQuery do
   # Queries
 
   def all_jobs(params, conf, opts \\ []) do
-    params = params_with_defaults(params)
+    params = params |> params_with_defaults() |> expand_workers(conf, opts)
     conditions = conditions(params, conf)
     opts = with_source(opts, params)
 
@@ -441,7 +492,7 @@ defmodule Oban.Web.JobQuery do
   end
 
   def all_job_ids(params, conf, opts \\ []) do
-    params = params_with_defaults(params)
+    params = params |> params_with_defaults() |> expand_workers(conf, opts)
     conditions = conditions(params, conf)
     limit = bulk_action_limit(params.state, opts)
     opts = with_source(opts, params)
@@ -464,7 +515,7 @@ defmodule Oban.Web.JobQuery do
   afterward would search and sort the whole query window.
   """
   def matching_job_ids(job_ids, params, conf, opts \\ []) do
-    params = params_with_defaults(params)
+    params = params |> params_with_defaults() |> expand_workers(conf, opts)
     conditions = conditions(params, conf)
 
     query =

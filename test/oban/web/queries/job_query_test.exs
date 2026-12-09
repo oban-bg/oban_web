@@ -241,7 +241,7 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         insert!(%{}, worker: MyApp.Delta)
 
         assert [{"MyApp.Alpha", _, _}, _, _] = suggest("workers:")
-        assert [{"MyApp.Alpha", _, _}, _, _] = suggest("workers:My")
+        assert [{"MyApp.Alpha", _, _}, _, _, {"*My*", _, _}] = suggest("workers:My")
         assert [{"MyApp.Delta", _, _}] = suggest("workers:Delta")
       end
 
@@ -268,6 +268,35 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         refute Enum.any?(workers, &match?({"MyApp.Alpha", _, _}, &1))
 
         assert [_, _, _] = suggest("queues:", resolver: HintResolver)
+      end
+    end
+
+    describe "worker patterns with #{inspect(repo)}" do
+      setup :start_metrics
+
+      test "filtering and suggesting by pattern" do
+        insert!(%{ref: 1}, worker: MyApp.Api.Digest)
+        insert!(%{ref: 2}, worker: MyApp.Api.Sync)
+        insert!(%{ref: 3}, worker: MyApp.DigestMailer)
+
+        refs = fn workers ->
+          %{state: "available", workers: workers}
+          |> JobQuery.all_jobs(@conf)
+          |> Enum.map(& &1.args["ref"])
+          |> Enum.sort()
+        end
+
+        assert [1, 3] == refs.(~w(*digest*))
+        assert [1, 2] == refs.(~w(MyApp.Api.*))
+        assert [1, 2, 3] == refs.(~w(*digest* MyApp.Api.Sync))
+        assert [] == refs.(~w(*missing*))
+
+        names = fn terms -> terms |> JobQuery.suggest(@conf) |> Enum.map(&elem(&1, 0)) end
+
+        assert ~w(MyApp.DigestMailer MyApp.Api.Digest *Digest*) == names.("workers:Digest")
+        assert ~w(MyApp.Api.* MyApp.Api.Digest MyApp.Api.Sync) == names.("workers:MyApp.Api.*")
+        assert [] == names.("workers:*missing*")
+        refute "*Sync*" in names.("workers:Sync")
       end
     end
 

@@ -155,6 +155,47 @@ defmodule Oban.Web.Search do
     |> Enum.map(&{&1, "", ""})
   end
 
+  @doc """
+  Whether a term is a pattern with `*` wildcards rather than an exact value.
+  """
+  def glob?(term), do: is_binary(term) and String.contains?(term, "*")
+
+  @doc """
+  Replace each pattern in a list of terms with the known values it matches.
+
+  Exact terms pass through untouched, whether or not they're among the known values.
+  """
+  def expand_globs(terms, known) do
+    terms
+    |> Enum.flat_map(fn term ->
+      if glob?(term), do: Enum.filter(known, &glob_match?(&1, term)), else: [term]
+    end)
+    |> Enum.uniq()
+  end
+
+  @doc """
+  Check a value against a pattern where `*` stands for any run of characters, ignoring case.
+  """
+  def glob_match?(value, pattern) do
+    [head | segments] = pattern |> String.downcase() |> String.split("*")
+
+    value = String.downcase(value)
+    skip = byte_size(head)
+
+    String.starts_with?(value, head) and
+      match_segments(binary_part(value, skip, byte_size(value) - skip), segments)
+  end
+
+  defp match_segments(rest, []), do: rest == ""
+  defp match_segments(rest, [segment]), do: String.ends_with?(rest, segment)
+
+  defp match_segments(rest, [segment | segments]) do
+    case String.split(rest, segment, parts: 2) do
+      [_before, rest] -> match_segments(rest, segments)
+      [_rest] -> false
+    end
+  end
+
   defp similarity(value, guess, boost \\ 0.5) do
     value = String.downcase(value)
     guess = String.downcase(guess)

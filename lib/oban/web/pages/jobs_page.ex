@@ -324,7 +324,7 @@ defmodule Oban.Web.JobsPage do
       if Enum.any?(socket.assigns.selected) do
         socket.assigns.selected
         |> MapSet.to_list()
-        |> JobQuery.matching_job_ids(params, conf)
+        |> JobQuery.matching_job_ids(params, conf, resolver: resolver)
         |> MapSet.new()
       else
         MapSet.new()
