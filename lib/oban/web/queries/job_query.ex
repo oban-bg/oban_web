@@ -6,7 +6,7 @@ defmodule Oban.Web.JobQuery do
   import Ecto.Query
   import Oban.Web.QueryHelpers
 
-  alias Oban.{Config, Job, Repo}
+  alias Oban.{Config, Job, Met, Repo}
   alias Oban.Web.{Cache, Resolver}
 
   @defaults %{
@@ -392,15 +392,28 @@ defmodule Oban.Web.JobQuery do
   end
 
   defp suggest_workers(frag, conf, opts) do
+    conf
+    |> known_workers(opts)
+    |> Search.restrict_suggestions(frag)
+  end
+
+  # Hints are limited to semi-recent rows, and the result is cached for several minutes. Metrics
+  # include recently handled workers. Together they cover a broader range of workers, and filter
+  # options refresh faster without busting the cache.
+  defp known_workers(conf, opts) do
     query =
       :workers
       |> hint_limit_query(opts, conf)
       |> select([j], j.worker)
       |> distinct(true)
 
-    :workers
-    |> cache_query(query, conf, opts)
-    |> Search.restrict_suggestions(frag)
+    cached = cache_query(:workers, query, conf, opts)
+
+    if Keyword.get(opts, :archive, false) do
+      cached
+    else
+      Enum.uniq(cached ++ Met.labels(conf.name, "worker"))
+    end
   end
 
   defp cache_query(key, query, conf, opts) do

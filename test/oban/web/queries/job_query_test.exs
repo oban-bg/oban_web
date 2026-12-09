@@ -15,7 +15,7 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
                Oban.Web.SQLiteRepo -> Oban.Engines.Lite
              end)
 
-    @conf Config.new(repo: @repo, engine: @engine)
+    @conf Config.new(name: __MODULE__, repo: @repo, engine: @engine)
 
     @moduletag myxql: repo == Oban.Web.MyXQLRepo
     @moduletag sqlite: repo == Oban.Web.SQLiteRepo
@@ -58,6 +58,8 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
     end
 
     describe "complete/2" do
+      setup :start_metrics
+
       def complete(terms) do
         JobQuery.complete(terms, @conf)
       end
@@ -88,6 +90,8 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
     end
 
     describe "suggest/2 with #{inspect(repo)}" do
+      setup :start_metrics
+
       defp suggest(terms, opts \\ []) do
         JobQuery.suggest(terms, @conf, opts)
       end
@@ -239,6 +243,16 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         assert [{"MyApp.Alpha", _, _}, _, _] = suggest("workers:")
         assert [{"MyApp.Alpha", _, _}, _, _] = suggest("workers:My")
         assert [{"MyApp.Delta", _, _}] = suggest("workers:Delta")
+      end
+
+      test "suggesting workers that reported metrics before the hint window caught up" do
+        insert!(%{}, worker: MyApp.Alpha)
+
+        record_worker("MyApp.Alpha")
+        record_worker("MyApp.Gamma")
+
+        assert ~w(MyApp.Alpha MyApp.Gamma) == sorted_suggest("workers:")
+        assert [{"MyApp.Gamma", _, _} | _] = suggest("workers:Gamma")
       end
 
       test "suggesting with custom resolver" do
@@ -545,6 +559,19 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         assert [job_3.id] == matching_ids.(all_ids, %{state: "completed"})
         assert [job_1.id] == matching_ids.([job_1.id], %{})
       end
+    end
+
+    # Worker suggestions read recent labels from metrics, which needs a running instance.
+    defp start_metrics(_context) do
+      start_supervised_oban!(name: @conf.name, repo: @repo, engine: @engine)
+
+      :ok
+    end
+
+    defp record_worker(worker) do
+      @conf.name
+      |> Oban.Registry.via(Oban.Met.Recorder)
+      |> Oban.Met.Recorder.store(:exec_count, Oban.Met.Values.Gauge.new(1), %{"worker" => worker})
     end
 
     defp insert!(args, opts \\ []) do
