@@ -69,6 +69,101 @@ Backfill rows that link to the previous, next, and all related jobs in the seque
 each job's execution state. All three composition tools gain a filter, like `chain:1234` to help
 target all related jobs.
 
+## v2.13.3 - 2026-12-10
+
+### Enhancements
+
+- [Crons] Manage dynamic crons without Pro functions
+
+  Creating, editing, pausing, and deleting dynamic crons now goes through local changesets and
+  queries. The crons page behaves the same whether or not Pro is loaded, which lets a standalone
+  dashboard manage entries in the `oban_crons` table.
+
+- [Dashboard] Gate features on tables rather than loaded modules
+
+  The global and rate limit forms, the workflows page, and the job archive are now available
+  whenever the backing tables exist, regardless of whether Pro is loaded or which engine Web runs.
+  That lets a standalone dashboard manage Pro features for nodes in any language without an Elixir
+  Pro license.
+
+  Workflow cancel and retry still require Pro to be loaded.
+
+- [Jobs] Edit search filter chips in place
+
+  Clicking a filter chip removes the filter and moves its text into the search input for editing,
+  and Enter applies it again. Pressing Backspace in an empty input edits the last chip, and pressing
+  on empty space in the search box focuses the input.
+
+- [Jobs] Add glob pattern matching to filter suggestions
+
+  Worker suggestions may be expanded with wildcard globs, at any point in the query. The wildcard
+  pattern allows a trailing match like `workers:myapp.*` or a leading match like
+  `workers:*subsystem*`. The number of matching options is displayed in the filter dropdown, and the
+  pattern is retained for editing while the exact names are still used for filtering.
+
+- [Jobs] Filter jobs by queue and node patterns
+
+  Patterns such as `queues:tenant_*` or `nodes:web.*` now work the same way as worker patterns.
+  Queue and node suggestions also include names from recent metrics, so new queues and nodes show up
+  without waiting for the cached hints to refresh.
+
+- [Jobs] Suggest workers from recent metrics
+
+  Worker suggestions came from a cached query that included recent jobs. A new worker wouldn't
+  appear until the cache was purged, up to five minutes later. Suggestions now include any worker
+  that reported metrics in the last two minutes, which covers a worker from its first execution.
+
+- [Pruners] Manage pruning rules without Pro functions
+
+  Pruner rule management now goes through the local schema and queries rather than using Pro.
+
+  The pruners page is available whenever the `oban_pruners` table exists, whether or not Pro is
+  loaded, which lets a standalone dashboard manage rules for nodes in any language.
+
+### Bug Fixes
+
+- [Crons] Preserve cron name after subsequent edits
+
+  Editing other fields in the cron form would reset the name back to the worker. Now a custom name
+  is preserved regardless of edit order.
+
+- [Dashboard] Retract actions Web can't confirm without Pro
+
+  Externally stored recordings need Pro's storage backend to load, so without Pro the job detail
+  explains that instead of showing a load button that would fail.
+
+  The pruners page only warns that no pruner is configured when the instance runs queues or plugins
+  of its own. A dashboard-only instance can't tell what other nodes run, so it no longer claims that
+  rules are never applied.
+
+- [Jobs] Fix search box focus and suggestion bugs
+
+  Clicking the focused search input no longer closes the suggestions, picking a qualifier keeps
+  focus in the input, and editing reopens the list. The list closes when focus leaves the form,
+  including when an extension swallows Escape.
+
+  Clearing no longer restores the previous input, Enter submits the typed terms even before a
+  debounced change, and single value qualifiers like state replace the current value instead of
+  failing to merge. Slow suggestions for stale input are dropped, and long chips no longer sit under
+  the clear button.
+
+- [Jobs] Surface failed search suggestions
+
+  A slow suggestion lookup that failed was silently dropped and left the search spinner running.
+  Failures now crash the dashboard view like any other error, and typing no longer waits on a lookup
+  in progress.
+
+- [Jobs] Omit blank node from search suggestions
+
+  Jobs that were cancelled or discarded without ever running have no node, which showed up as an
+  empty first option when suggesting `nodes:` values.
+
+- [Queues] Persist queue pause and resume for pro queues
+
+  Pause and resume now write to the database for pro queues before broadcasting a change
+  notification. A success message means that the change was persisted, though pausing or resuming
+  for a single node is still ephemeral.
+
 ## v2.13.2 - 2026-11-11
 
 ### Enhancements
