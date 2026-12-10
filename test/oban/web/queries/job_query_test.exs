@@ -73,7 +73,8 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         assert "queues:" == complete("queue")
       end
 
-      @tag skip: repo == Oban.Web.MyXQLRepo
+      if repo == Oban.Web.MyXQLRepo, do: @tag(:skip)
+
       test "completing a path qualifier" do
         insert!(%{id: 1, account_id: 1})
 
@@ -130,7 +131,8 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         assert [{"1", _, _}] = suggest("priorities:1")
       end
 
-      @tag skip: repo == Oban.Web.MyXQLRepo
+      if repo == Oban.Web.MyXQLRepo, do: @tag(:skip)
+
       test "suggesting args paths" do
         assert [] = suggest("args:")
         assert [] = suggest("args.")
@@ -152,7 +154,8 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         assert [{"on:", _, _}] = suggest("args.data.")
       end
 
-      @tag skip: repo == Oban.Web.MyXQLRepo
+      if repo == Oban.Web.MyXQLRepo, do: @tag(:skip)
+
       test "suggesting nested args" do
         insert!(%{id: 1, add: %{city: %{name: "Chi"}, state: "IL"}})
         insert!(%{xd: 2, add: %{city: %{name: "Whe"}, state: "IL"}})
@@ -163,7 +166,8 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         assert [{"name:", _, _}] = suggest("args.add.city.nam")
       end
 
-      @tag skip: repo == Oban.Web.MyXQLRepo
+      if repo == Oban.Web.MyXQLRepo, do: @tag(:skip)
+
       test "suggesting nested args values" do
         insert!(%{id: 1, account_id: 1})
         insert!(%{id: 2, account_id: 2, name: "Alpha Mode"})
@@ -177,7 +181,8 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
         assert ["Alpha Mode", "Delta Mode"] = sorted_suggest("args.name:")
       end
 
-      @tag skip: repo == Oban.Web.MyXQLRepo
+      if repo == Oban.Web.MyXQLRepo, do: @tag(:skip)
+
       test "suggesting meta paths" do
         insert!(%{}, meta: %{id: 1, account_id: 1})
         insert!(%{}, meta: %{id: 1, name: "Alpha"})
@@ -471,7 +476,7 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
     end
 
     describe "chunk_counts/2" do
-      @describetag skip: repo != Oban.Web.Repo
+      if repo != Oban.Web.Repo, do: @describetag(:skip)
 
       test "counting nothing for jobs outside of a chunk" do
         job = insert!(%{ref: 1}, state: "completed")
@@ -480,31 +485,34 @@ for repo <- [Oban.Web.Repo, Oban.Web.SQLiteRepo, Oban.Web.MyXQLRepo] do
       end
     end
 
-    describe "neighbors/3" do
-      @describetag skip: repo != Oban.Web.Repo
+    # Only defined for Postgres because the type checker knows the other engines never have
+    # neighbors, and warns about every assertion that expects one.
+    if repo == Oban.Web.Repo do
+      describe "neighbors/3" do
+        test "finding the surrounding jobs in a chain or backfill by id" do
+          chain_1 = insert!(%{ref: 1}, meta: %{"chain_id" => "chain-a"}, state: "completed")
+          insert!(%{ref: 2}, meta: %{"chain_id" => "chain-b"})
+          chain_3 = insert!(%{ref: 3}, meta: %{"chain_id" => "chain-a"}, state: "executing")
+          chain_4 = insert!(%{ref: 4}, meta: %{"chain_id" => "chain-a"})
+          fill_5 = insert!(%{ref: 5}, meta: %{"backfill_id" => "fill-a"}, state: "completed")
+          fill_6 = insert!(%{ref: 6}, meta: %{"backfill_id" => "fill-a"})
+          plain = insert!(%{ref: 7})
 
-      test "finding the surrounding jobs in a chain or backfill by id" do
-        chain_1 = insert!(%{ref: 1}, meta: %{chain_id: "chain-a"}, state: "completed")
-        insert!(%{ref: 2}, meta: %{chain_id: "chain-b"})
-        chain_3 = insert!(%{ref: 3}, meta: %{chain_id: "chain-a"}, state: "executing")
-        chain_4 = insert!(%{ref: 4}, meta: %{chain_id: "chain-a"})
-        fill_5 = insert!(%{ref: 5}, meta: %{backfill_id: "fill-a", count: 0}, state: "completed")
-        fill_6 = insert!(%{ref: 6}, meta: %{backfill_id: "fill-a", count: 10})
-        plain = insert!(%{ref: 7})
+          neighbor_ids = fn job, kind ->
+            %{prev: prev, next: next} = JobQuery.neighbors(@conf, job, kind)
 
-        assert %{prev: %{id: prev_id}, next: %{id: next_id}} =
-                 JobQuery.neighbors(@conf, chain_3, :chain)
+            {prev && prev.id, next && next.id}
+          end
 
-        assert {chain_1.id, chain_4.id} == {prev_id, next_id}
-        assert %{prev: nil, next: %{id: ^next_id}} = JobQuery.neighbors(@conf, chain_1, :chain)
-        assert %{prev: %{id: ^next_id}, next: nil} = JobQuery.neighbors(@conf, chain_4, :chain)
-        assert %{prev: nil, next: nil} = JobQuery.neighbors(@conf, chain_1, :backfill)
+          assert {nil, chain_3.id} == neighbor_ids.(chain_1, :chain)
+          assert {chain_1.id, chain_4.id} == neighbor_ids.(chain_3, :chain)
+          assert {chain_3.id, nil} == neighbor_ids.(chain_4, :chain)
+          assert {nil, nil} == neighbor_ids.(chain_1, :backfill)
 
-        assert %{prev: nil, next: %{id: fill_6_id}} = JobQuery.neighbors(@conf, fill_5, :backfill)
-        assert fill_6.id == fill_6_id
-        assert %{prev: %{id: fill_5_id}, next: nil} = JobQuery.neighbors(@conf, fill_6, :backfill)
-        assert fill_5.id == fill_5_id
-        assert %{prev: nil, next: nil} = JobQuery.neighbors(@conf, plain, :chain)
+          assert {nil, fill_6.id} == neighbor_ids.(fill_5, :backfill)
+          assert {fill_5.id, nil} == neighbor_ids.(fill_6, :backfill)
+          assert {nil, nil} == neighbor_ids.(plain, :chain)
+        end
       end
     end
 
