@@ -18,8 +18,8 @@ jobs:
       matrix:
         include:
           - pair:
-              elixir: '1.15'
-              otp: '25.3'
+              elixir: '1.17'
+              otp: '26.2'
               mysql: '8.4'
               postgres: '14.22-alpine'
           - pair:
