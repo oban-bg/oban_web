@@ -69,6 +69,45 @@ Backfill rows that link to the previous, next, and all related jobs in the seque
 each job's execution state. All three composition tools gain a filter, like `chain:1234` to help
 target all related jobs.
 
+## v2.13.4 - 2026-12-16
+
+### Changes
+
+- [Standalone] Require a shared `SECRET_KEY_BASE` for multiple replicas
+
+  The standalone image no longer ships with a secret key, and a random key is generated on each boot
+  when one isn't set. Deployments with multiple replicas behind a load balancer must set a shared
+  `SECRET_KEY_BASE` of at least 64 bytes.
+
+### Bug Fixes
+
+- [Jobs] Escape search suggestions for matching highlights
+
+  Suggestions were wrapped in highlight tags and rendered as raw HTML without escaping. Because
+  suggestions include values from jobs, such as `args`, `meta`, and `tags`, any markup an
+  application placed in a job would render as live elements in the dashboard when a user searched
+  for that key.
+
+  Suggestion text is now escaped, and only the highlight tags are rendered as markup.
+
+  Fixes CVE-2026-146897
+
+- [Standalone] Stop shipping a shared secret in standalone image
+
+  The standalone image used a hard-coded `secret_key_base`, so every container signed and accepted
+  the same sessions. Because the LiveView socket isn't behind Basic Auth, anybody able to reach a
+  container could use a session from their own copy of the image to bypass
+  `BASIC_AUTH_USER`/`BASIC_AUTH_PASS` and `OBAN_READ_ONLY`, then read job args and cancel, retry,
+  or delete jobs.
+
+  The key is now read from `SECRET_KEY_BASE`, or randomly generated on each boot when it isn't set.
+
+  In addition, the socket now requires the session from a successful Basic Auth challenge, so a
+  signed LiveView session alone isn't enough to connect, and changing the credentials expires
+  existing sessions.
+
+  Fixes CVE-2026-152186
+
 ## v2.13.3 - 2026-12-10
 
 ### Enhancements
