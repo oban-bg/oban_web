@@ -7,10 +7,25 @@ config :oban_dash, ObanDash.Repo,
   pool_size: String.to_integer(System.get_env("POOL_SIZE", "5")),
   show_sensitive_data_on_connection_error: true
 
+# Sessions and LiveView tokens are signed with this key, so it can't be a value that ships with
+# the image. Without one a random key is generated on each boot, which only works for a single
+# container because every replica behind a load balancer must share the same key.
+secret_key_base =
+  case System.get_env("SECRET_KEY_BASE", "") do
+    "" ->
+      Base.encode64(:crypto.strong_rand_bytes(48))
+
+    key when byte_size(key) >= 64 ->
+      key
+
+    _short ->
+      raise ArgumentError, "expected SECRET_KEY_BASE to be at least 64 bytes"
+  end
+
 config :oban_dash, ObanDash.Endpoint,
   http: [port: port, ip: {0, 0, 0, 0}],
   url: [host: System.get_env("HOST", "localhost")],
-  secret_key_base: "eGKAe6cMdfeEDqQcw8LVQOExX/dWMfGIc3Ti4Pj+m5Hikugq7GdHIJWV8NAqrlr1",
+  secret_key_base: secret_key_base,
   server: true
 
 config :oban_dash,

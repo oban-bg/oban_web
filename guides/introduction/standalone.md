@@ -70,6 +70,7 @@ All configuration is done through environment variables:
 | `OBAN_READ_ONLY`  | No       | `false`    | Disable job actions when `true` |
 | `POOL_SIZE`       | No       | `5`        | Database connection pool size   |
 | `PORT`            | No       | `4000`     | HTTP port                       |
+| `SECRET_KEY_BASE` | No       | random     | Secret for signing sessions     |
 
 ## Authentication & Authorization
 
@@ -95,6 +96,26 @@ read-only mode:
    -p 4000:4000 \
    ghcr.io/oban-bg/oban-dash
 ```
+
+### Secret Key
+
+Sessions are signed and encrypted with a secret key. A random key is generated each time the
+container boots, which is all a single container needs. Restarting the container expires existing
+sessions and open dashboards reload themselves.
+
+Containers that run as multiple replicas behind a load balancer must share a key, otherwise a
+page rendered by one replica can't connect to another. Generate a key of at least 64 bytes with
+`openssl rand -base64 48` and set it as `SECRET_KEY_BASE`:
+
+```diff
+ docker run -d \
+   -e DATABASE_URL="postgres://user:pass@host.docker.internal:5432/myapp" \
++  -e SECRET_KEY_BASE="your_generated_secret" \
+   -p 4000:4000 \
+   ghcr.io/oban-bg/oban-dash
+```
+
+Treat the key like a password. Anybody that knows it can forge a dashboard session.
 
 ## Oban Pro
 

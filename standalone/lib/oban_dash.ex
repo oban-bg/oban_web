@@ -7,24 +7,32 @@ defmodule ObanDash.BasicAuth do
 
   import Plug.Conn
 
+  @session_key "basic_auth"
+
   def init(opts), do: opts
 
   def call(conn, _opts) do
-    user = Application.get_env(:oban_dash, :basic_auth_user)
-    pass = Application.get_env(:oban_dash, :basic_auth_pass)
-
-    if user && pass do
-      authenticate(conn, user, pass)
-    else
-      conn
+    case credentials() do
+      nil -> conn
+      credentials -> authenticate(conn, credentials)
     end
   end
 
-  defp authenticate(conn, user, pass) do
+  def on_mount(:default, _params, session, socket) do
+    credentials = credentials()
+
+    if is_nil(credentials) or verified?(session[@session_key], credentials) do
+      {:cont, socket}
+    else
+      {:halt, Phoenix.LiveView.redirect(socket, to: "/")}
+    end
+  end
+
+  defp authenticate(conn, credentials) do
     with ["Basic " <> encoded] <- get_req_header(conn, "authorization"),
          {:ok, decoded} <- Base.decode64(encoded),
-         ^decoded <- "#{user}:#{pass}" do
-      conn
+         true <- Plug.Crypto.secure_compare(decoded, credentials) do
+      put_session(conn, @session_key, digest(credentials))
     else
       _ ->
         conn
@@ -32,6 +40,23 @@ defmodule ObanDash.BasicAuth do
         |> send_resp(401, "Unauthorized")
         |> halt()
     end
+  end
+
+  defp credentials do
+    user = Application.get_env(:oban_dash, :basic_auth_user)
+    pass = Application.get_env(:oban_dash, :basic_auth_pass)
+
+    if user && pass, do: "#{user}:#{pass}"
+  end
+
+  defp verified?(digest, credentials) when is_binary(digest) do
+    Plug.Crypto.secure_compare(digest, digest(credentials))
+  end
+
+  defp verified?(_digest, _credentials), do: false
+
+  defp digest(credentials) do
+    Base.encode64(:crypto.hash(:sha256, credentials))
   end
 end
 
@@ -55,6 +80,7 @@ defmodule ObanDash.Router do
 
   pipeline :browser do
     plug :fetch_session
+    plug :protect_from_forgery
     plug ObanDash.BasicAuth
   end
 
@@ -64,19 +90,24 @@ defmodule ObanDash.Router do
     pipe_through :browser
 
     get "/", ObanDash.RedirectController, :index
-    oban_dashboard "/oban", resolver: ObanDash.Resolver
+    oban_dashboard "/oban", on_mount: [ObanDash.BasicAuth], resolver: ObanDash.Resolver
   end
 end
 
 defmodule ObanDash.Endpoint do
   use Phoenix.Endpoint, otp_app: :oban_dash
 
-  socket "/live", Phoenix.LiveView.Socket
-
-  plug Plug.Session,
+  @session_options [
     store: :cookie,
     key: "_oban_dash_key",
-    signing_salt: "oban_dashboard"
+    signing_salt: "oban_dashboard",
+    encryption_salt: "oban_dashboard",
+    same_site: "Lax"
+  ]
+
+  socket "/live", Phoenix.LiveView.Socket, websocket: [connect_info: [session: @session_options]]
+
+  plug Plug.Session, @session_options
 
   plug ObanDash.Router
 end
