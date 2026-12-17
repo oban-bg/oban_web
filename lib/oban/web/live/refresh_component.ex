@@ -29,7 +29,7 @@ defmodule Oban.Web.RefreshComponent do
         title="Change refresh rate"
         aria_label={"#{interval_label(@refresh, @options)}, change refresh rate"}
         menu_class="w-18 overflow-hidden"
-        toggle_class="hidden sm:flex h-9 px-2.5 items-center text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5"
+        toggle_class="hidden sm:flex h-9 px-2.5 items-center text-gray-600 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5"
       >
         <:toggle>
           <Icons.icon name="icon-arrow-path-rounded" />

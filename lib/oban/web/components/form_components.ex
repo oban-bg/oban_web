@@ -51,7 +51,7 @@ defmodule Oban.Web.FormComponents do
             "block w-full font-mono text-sm shadow-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50",
             if(@invalid,
               do: "border-red-500 dark:border-red-400",
-              else: "border-gray-300 dark:border-gray-600"
+              else: "border-gray-400 dark:border-gray-600"
             )
           ]}
         >{@value}</textarea>
@@ -73,7 +73,7 @@ defmodule Oban.Web.FormComponents do
             "block w-full font-mono text-sm shadow-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50",
             if(@invalid,
               do: "border-red-500 dark:border-red-400",
-              else: "border-gray-300 dark:border-gray-600"
+              else: "border-gray-400 dark:border-gray-600"
             )
           ]}
         />
@@ -119,7 +119,7 @@ defmodule Oban.Web.FormComponents do
           "block w-full font-mono text-sm shadow-sm bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-md focus:ring-blue-500 focus:border-blue-500 disabled:opacity-50",
           if(@invalid,
             do: "border-red-500 dark:border-red-400",
-            else: "border-gray-300 dark:border-gray-600"
+            else: "border-gray-400 dark:border-gray-600"
           )
         ]}
       >

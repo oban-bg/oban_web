@@ -13,7 +13,7 @@ defmodule Oban.Web.ThemeComponent do
         id="theme"
         title="Change theme"
         aria_label="Change theme"
-        toggle_class="hidden sm:flex h-9 w-9 items-center justify-center text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5"
+        toggle_class="hidden sm:flex h-9 w-9 items-center justify-center text-gray-600 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200 hover:bg-black/5 dark:hover:bg-white/5"
       >
         <:toggle>
           <.theme_icon theme={@theme} />

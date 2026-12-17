@@ -299,7 +299,7 @@ defmodule Oban.Web.SidebarComponents do
     "text-gray-600 dark:text-gray-400"
   end
 
-  defp value_class(_value), do: "text-gray-400 dark:text-gray-600"
+  defp value_class(_value), do: "text-gray-500 dark:text-gray-600"
 
   # Toggling happens on the client for an immediate, animated response, then the server learns the
   # new state so that it survives re-renders and is stored for the next visit.

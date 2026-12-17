@@ -44,7 +44,7 @@ defmodule Oban.Web.Colors do
   @inactive_classes {
     "border-gray-300 dark:border-gray-600",
     "bg-gray-100 dark:bg-gray-800",
-    "text-gray-400 dark:text-gray-500"
+    "text-gray-500 dark:text-gray-500"
   }
 
   # Hues for series that aren't job states, e.g. queues or workers in a chart. None of these

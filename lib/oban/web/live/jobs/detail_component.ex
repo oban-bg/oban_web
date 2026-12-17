@@ -667,7 +667,7 @@ defmodule Oban.Web.Jobs.DetailComponent do
                     :if={@diagnostics["info"]["current_stacktrace"]}
                     type="button"
                     id="copy-stacktrace"
-                    class="w-9 h-9 -mr-2 -mt-2 flex items-center justify-center rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-white dark:hover:bg-gray-700 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
+                    class="w-9 h-9 -mr-2 -mt-2 flex items-center justify-center rounded-full text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-white dark:hover:bg-gray-700 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
                     aria-label="Copy stacktrace"
                     data-title="Copy to clipboard"
                     phx-hook="Tippy"
@@ -1135,7 +1135,7 @@ defmodule Oban.Web.Jobs.DetailComponent do
               <button
                 type="button"
                 id="copy-args"
-                class="w-9 h-9 -mr-2 -mt-2 flex items-center justify-center rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-white dark:hover:bg-gray-700 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
+                class="w-9 h-9 -mr-2 -mt-2 flex items-center justify-center rounded-full text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-white dark:hover:bg-gray-700 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
                 aria-label="Copy args"
                 data-title="Copy to clipboard"
                 phx-hook="Tippy"
@@ -1155,7 +1155,7 @@ defmodule Oban.Web.Jobs.DetailComponent do
               <button
                 type="button"
                 id="copy-meta"
-                class="w-9 h-9 -mr-2 -mt-2 flex items-center justify-center rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-white dark:hover:bg-gray-700 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
+                class="w-9 h-9 -mr-2 -mt-2 flex items-center justify-center rounded-full text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-white dark:hover:bg-gray-700 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
                 aria-label="Copy meta"
                 data-title="Copy to clipboard"
                 phx-hook="Tippy"
@@ -1188,7 +1188,7 @@ defmodule Oban.Web.Jobs.DetailComponent do
                 :if={recorded_output(@recorded_state)}
                 type="button"
                 id="copy-recorded"
-                class="w-9 h-9 -mr-2 -mt-2 flex items-center justify-center rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-white dark:hover:bg-gray-700 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
+                class="w-9 h-9 -mr-2 -mt-2 flex items-center justify-center rounded-full text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-white dark:hover:bg-gray-700 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-500"
                 aria-label="Copy recorded output"
                 data-title="Copy to clipboard"
                 phx-hook="Tippy"
@@ -1243,7 +1243,7 @@ defmodule Oban.Web.Jobs.DetailComponent do
                 type="button"
                 id="copy-signal"
                 class={[
-                  "w-9 h-9 -mr-2 -mt-2 flex items-center justify-center rounded-full text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-white dark:hover:bg-gray-700 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-500",
+                  "w-9 h-9 -mr-2 -mt-2 flex items-center justify-center rounded-full text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-white dark:hover:bg-gray-700 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-blue-500",
                   signal_status(@job) != :received && "invisible"
                 ]}
                 aria-label="Copy signal"
