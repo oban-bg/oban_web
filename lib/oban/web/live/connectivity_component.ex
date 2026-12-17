@@ -78,8 +78,8 @@ defmodule Oban.Web.ConnectivityComponent do
   defp degraded(assigns) do
     class =
       case assigns.color do
-        "yellow" -> "text-yellow-600 dark:text-yellow-400"
-        "red" -> "text-red-600 dark:text-red-400"
+        "yellow" -> "text-yellow-700 dark:text-yellow-400"
+        "red" -> "text-red-700 dark:text-red-400"
       end
 
     assigns = assign(assigns, :class, class)
