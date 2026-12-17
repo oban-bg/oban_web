@@ -1040,6 +1040,7 @@ port = "PORT" |> System.get_env("4000") |> String.to_integer()
 Application.put_env(:oban_web, WebDev.Endpoint,
   adapter: Bandit.PhoenixAdapter,
   check_origin: false,
+  code_reloader: true,
   debug_errors: true,
   http: [port: port],
   live_view: [signing_salt: "eX7TFPY6Y/+XQ1o2pOUW3DjgAoXGTAdX"],
@@ -1054,8 +1055,11 @@ Application.put_env(:oban_web, WebDev.Endpoint,
   live_reload: [
     patterns: [
       ~r"priv/static/.*(js|css|png|jpeg|jpg|gif|svg)$",
-      ~r"lib/oban/web/components/.*(ex)$",
-      ~r"lib/oban/web/live/.*(ex)$"
+      ~r"lib/oban/web/(?!components/|live/|pages/).*ex$",
+      ~r"lib/oban/web/components/layouts/root.html.heex$"
+    ],
+    notify: [
+      live_view: [~r"lib/oban/web/(components|live|pages)/.*(ex|heex)$"]
     ]
   ]
 )
