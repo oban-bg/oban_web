@@ -44,7 +44,12 @@ defmodule Oban.Web.DashboardTest do
       |> render_hook("toggle-refresh", %{})
 
       assert %{refresh: -1, original_refresh: 1, timer: nil} = assigns(live)
-      assert has_element?(live, "#refresh-menu-toggle", "Off")
+
+      assert has_element?(
+               live,
+               "#refresh-menu-toggle[aria-label='Off, change refresh rate']",
+               "Off"
+             )
 
       live
       |> with_target("#refresh-selector")
@@ -52,7 +57,12 @@ defmodule Oban.Web.DashboardTest do
 
       assert %{refresh: 1, original_refresh: nil, timer: timer} = assigns(live)
       assert is_reference(timer)
-      assert has_element?(live, "#refresh-menu-toggle", "1s")
+
+      assert has_element?(
+               live,
+               "#refresh-menu-toggle[aria-label='1s, change refresh rate']",
+               "1s"
+             )
     end
 
     defp assigns(live) do
