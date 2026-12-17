@@ -261,7 +261,7 @@ defmodule Oban.Web.Crons.NewComponent do
       transition: {"ease-out duration-300", "translate-x-full", "translate-x-0"}
     )
     |> JS.add_class("overflow-hidden", to: "body")
-    |> JS.push_focus()
+    |> JS.push_focus(to: "#new-cron-button")
     |> JS.focus_first(to: "#new-cron-form")
   end
 
